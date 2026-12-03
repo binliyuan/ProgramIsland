@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://v2cgenhmsecj"
 path.s3tc="res://.godot/imported/blue-fin-tripo-rigged_NormalGL_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.png-7b8596c3c7639df827a2cd665c43f342.s3tc.ctex"
+path.etc2="res://.godot/imported/blue-fin-tripo-rigged_NormalGL_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.png-7b8596c3c7639df827a2cd665c43f342.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/blue-fin-tripo-rigged_NormalGL_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.png"
-dest_files=["res://.godot/imported/blue-fin-tripo-rigged_NormalGL_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.png-7b8596c3c7639df827a2cd665c43f342.s3tc.ctex"]
+dest_files=["res://.godot/imported/blue-fin-tripo-rigged_NormalGL_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.png-7b8596c3c7639df827a2cd665c43f342.s3tc.ctex", "res://.godot/imported/blue-fin-tripo-rigged_NormalGL_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.png-7b8596c3c7639df827a2cd665c43f342.etc2.ctex"]
 
 [params]
 

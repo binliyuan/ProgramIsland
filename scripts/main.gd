@@ -58,7 +58,7 @@ var progress_label: Label
 var editor: CodeEdit
 var terminal: Label
 var code_font_size := 16
-var block_list: ItemList
+var block_list: BlockWorkspace
 var block_indent: SpinBox
 var repeat_count: SpinBox
 var tabs: TabContainer
@@ -489,62 +489,84 @@ func open_level(index: int) -> void:
 	if index + 1 == LEVELS.size():
 		next_button.text = "返回地图"
 	next_button.visible = false
-	var right_panel := panel(layout, Color.WHITE, 14)
+	var right_panel := panel(layout, Color("#f8f9fc"), 0)
 	expand(right_panel)
-	var right := column(right_panel)
-	label(right, "程序工作台", 18)
+	var right := column(right_panel, 0)
 	tabs = TabContainer.new()
-	tabs.add_theme_stylebox_override("panel", style(Color("#e7eefb"), 12, 12))
+	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(tabs)
-	var palette := column(tabs)
-	palette.name = "积木"
-	var commands_grid := GridContainer.new()
-	commands_grid.columns = 4
-	commands_grid.add_theme_constant_override("h_separation", 5)
-	commands_grid.add_theme_constant_override("v_separation", 5)
-	palette.add_child(commands_grid)
+	var block_area := row(tabs)
+	block_area.name = "积木"
+	block_area.add_theme_constant_override("separation", 0)
+	var rail := column(panel(block_area, Color.WHITE, 6))
+	var tools_pane := column(panel(block_area, Color("#e7eefb"), 12), 8)
+	tools_pane.get_parent().custom_minimum_size.x = 195
+	var tool_header := label(tools_pane, "Coder", 17, Color("#3e538a"))
+	var commands := column(tools_pane, 7)
+	var controls := column(tools_pane, 7)
+	controls.hide()
+	map_button(rail, "Coder", func():
+		commands.show()
+		controls.hide()
+		tool_header.text = "Coder"
+	, Color("#4b61db"))
+	map_button(rail, "控制", func():
+		controls.show()
+		commands.hide()
+		tool_header.text = "控制"
+	, Color("#6679b9"))
 	for command: String in COMMANDS:
-		map_button(commands_grid, "循环" if command == "循环 3 次" else command,
-			add_block.bind(command), Color("#3c61c9"))
-	var indent_row := row(palette)
-	label(indent_row, "缩进层数", 15, MUTED)
+		var action := command
+		var pane := controls if command in ["循环 3 次", "前方可通行", "脚下有晶体", "否则"] else commands
+		var caption := "Coder   前进 ▾   1 步" if command == "前进" else ("循环" if command == "循环 3 次" else command)
+		var tile := map_button(pane, caption, add_block.bind(action), Color("#4d63e3"))
+		tile.set_drag_forwarding(func(_position: Vector2):
+			if block_list.locked:
+				return null
+			var drag_label := Label.new()
+			drag_label.text = caption
+			tile.set_drag_preview(drag_label)
+			return {"command": action}
+		, Callable(), Callable())
+	var depth_row := row(controls)
+	label(depth_row, "缩进", 14, MUTED)
 	block_indent = SpinBox.new()
 	block_indent.max_value = 8
-	block_indent.custom_minimum_size.x = 75
-	indent_row.add_child(block_indent)
-	label(indent_row, "循环次数", 15, MUTED)
+	depth_row.add_child(block_indent)
+	var loop_row := row(controls)
+	label(loop_row, "循环次数", 14, MUTED)
 	repeat_count = SpinBox.new()
 	repeat_count.min_value = 1
 	repeat_count.max_value = 99
 	repeat_count.value = 3
-	repeat_count.custom_minimum_size.x = 75
-	indent_row.add_child(repeat_count)
-	var event_label := label(palette, "当 ▶ 被点击", 17, Color("#a24e24"))
-	event_label.add_theme_stylebox_override("normal", style(Color("#ffe0bf"), 8, 8))
+	loop_row.add_child(repeat_count)
+	var canvas := column(block_area, 0)
+	expand(canvas)
 	block_list = BlockWorkspace.new()
 	block_list.item_activated.connect(edit_block_steps)
+	block_list.movement_selected.connect(change_movement)
 	block_list.block_reordered.connect(reorder_blocks)
+	block_list.block_inserted.connect(add_block)
+	block_list.delete_requested.connect(delete_block)
 	block_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	block_list.custom_minimum_size.y = 85
-	block_list.add_theme_stylebox_override("panel", style(Color("#fafcff"), 8, 10))
-	block_list.add_theme_color_override("font_color", Color("#263a66"))
-	palette.add_child(block_list)
-	var actions := row(palette)
-	button(actions, "上移", move_block.bind(-1))
-	button(actions, "下移", move_block.bind(1))
-	button(actions, "编辑步数", edit_selected_steps)
-	button(actions, "删除", delete_block)
-	button(actions, "清空", clear_blocks)
-	var workspace_tools := row(palette)
-	undo_button = button(workspace_tools, "撤销", restore_blocks.bind(-1))
-	redo_button = button(workspace_tools, "重做", restore_blocks.bind(1))
-	button(workspace_tools, "放大", zoom_blocks.bind(2))
-	button(workspace_tools, "缩小", zoom_blocks.bind(-2))
-	button(workspace_tools, "恢复缩放", zoom_blocks.bind(0))
-	block_list.add_theme_font_size_override("font_size", block_font_size)
-	var python := column(tabs)
-	python.name = COURSES[course] if course != 0 else "Python"
+	block_list.custom_minimum_size = Vector2(210, 150)
+	canvas.add_child(block_list)
+	var workspace_tools := row(canvas)
+	workspace_tools.alignment = BoxContainer.ALIGNMENT_END
+	undo_button = button(workspace_tools, "↶", restore_blocks.bind(-1))
+	undo_button.tooltip_text = "撤销"
+	redo_button = button(workspace_tools, "↷", restore_blocks.bind(1))
+	redo_button.tooltip_text = "重做"
+	button(workspace_tools, "⊕", zoom_blocks.bind(2)).tooltip_text = "放大"
+	button(workspace_tools, "⊖", zoom_blocks.bind(-2)).tooltip_text = "缩小"
+	button(workspace_tools, "◎", zoom_blocks.bind(0)).tooltip_text = "恢复缩放"
+	button(workspace_tools, "删除", delete_block)
+	button(workspace_tools, "清空", clear_blocks)
+	block_list.set_zoom(float(block_font_size) / 16.0)
+	var code_panel := panel(tabs, Color("#171d32"), 11)
+	var python := column(code_panel)
+	code_panel.name = COURSES[course] if course != 0 else "Python"
 	editor = CodeEdit.new()
 	editor.placeholder_text = "coder.forward(1);" if course == 2 else "coder.forward(1)\nright()\ncoder.forward(1)"
 	editor.gutters_draw_line_numbers = true
@@ -567,10 +589,10 @@ func open_level(index: int) -> void:
 			editor.text = "\n".join(block_draft.get("blocks", []))
 		)
 		import_blocks.disabled = not drafts.has(Vector2i(0, index))
-	terminal = label(python, "终端  等待运行", 14, MUTED)
+	terminal = label(python, "终端  等待运行", 14, Color("#d5e2ff"))
 	terminal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var cpp_reference := "coder.forward(1); 前进  right(); 右转  collect(); 收集\nfor (int i = 0; i < 3; ++i) { … } 循环\nif (can_move()) { … } else { … } 条件"
-	var reference := label(python, cpp_reference if course == 2 else "move() 前进   left() 左转   right() 右转   collect() 收集\nfor i in range(3): 循环   if can_move(): 前方可通行\nif on_crystal(): 脚下有晶体   else: 否则", 13, MUTED)
+	var reference := label(python, cpp_reference if course == 2 else "move() 前进   left() 左转   right() 右转   collect() 收集\nfor i in range(3): 循环   if can_move(): 前方可通行\nif on_crystal(): 脚下有晶体   else: 否则", 13, Color("#adc0e8"))
 	reference.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var draft: Dictionary = drafts.get(Vector2i(course, index), {})
 	blocks.assign(draft.get("blocks", []))
@@ -581,7 +603,7 @@ func open_level(index: int) -> void:
 	tabs.current_tab = 0 if course == 0 else 1
 	tabs.tabs_visible = false
 	refresh_blocks()
-	run_button = map_button(right, "▶  运行程序", run_program, Color("#c56d25"))
+	run_button = map_button(board_actions, "▶  运行程序", run_program, Color("#c56d25"))
 
 func zoom_code(offset: int) -> void:
 	code_font_size = 16 if offset == 0 else clampi(code_font_size + offset, 12, 28)
@@ -616,7 +638,7 @@ func refresh_blocks() -> void:
 		if source.strip_edges().begins_with("for "):
 			caption = "循环 %s 次" % source.get_slice("(", 1).get_slice(")", 0)
 		var indent := source.length() - source.strip_edges().length()
-		block_list.add_item("%02d   %s%s" % [index + 1, "　".repeat(indent / 4), caption])
+		block_list.add_item("Coder   " + caption, indent >> 2)
 
 func record_blocks() -> void:
 	block_history.resize(block_history_index + 1)
@@ -625,6 +647,8 @@ func record_blocks() -> void:
 	refresh_blocks()
 
 func restore_blocks(offset: int) -> void:
+	if block_list.locked:
+		return
 	var target := block_history_index + offset
 	if target < 0 or target >= block_history.size():
 		return
@@ -633,25 +657,43 @@ func restore_blocks(offset: int) -> void:
 	refresh_blocks()
 
 func clear_blocks() -> void:
+	if block_list.locked:
+		return
 	if not blocks.is_empty():
 		blocks.clear()
 		record_blocks()
 
 func zoom_blocks(offset: int) -> void:
 	block_font_size = 16 if offset == 0 else clampi(block_font_size + offset, 12, 28)
-	block_list.add_theme_font_size_override("font_size", block_font_size)
+	block_list.set_zoom(float(block_font_size) / 16.0)
 
-func add_block(command: String) -> void:
+func add_block(command: String, at_index := -1) -> void:
+	if block_list.locked:
+		return
 	var source: String = COMMANDS[command]
 	if command == "前进":
 		source = "coder.forward(1)"
 	if command == "循环 3 次":
 		source = "for i in range(%d):" % int(repeat_count.value)
-	blocks.append("    ".repeat(int(block_indent.value)) + source)
+	var insertion := blocks.size() if at_index < 0 else clampi(at_index, 0, blocks.size())
+	blocks.insert(insertion, "    ".repeat(int(block_indent.value)) + source)
 	record_blocks()
-	block_list.select(blocks.size() - 1)
+	block_list.select(insertion)
 	if source.ends_with(":"):
 		block_indent.value += 1
+
+func change_movement(index: int, command: String) -> void:
+	if block_list.locked:
+		return
+	var previous := blocks[index].strip_edges()
+	if command == "前进" and (previous == "move()" or previous.begins_with("coder.forward(")):
+		return
+	var indent := blocks[index].length() - previous.length()
+	var replacement: String = "coder.forward(1)" if command == "前进" else COMMANDS[command]
+	if previous != replacement:
+		blocks[index] = " ".repeat(indent) + replacement
+		record_blocks()
+		block_list.select(index)
 
 func edit_selected_steps() -> void:
 	var selection := block_list.get_selected_items()
@@ -659,6 +701,8 @@ func edit_selected_steps() -> void:
 		edit_block_steps(selection[0])
 
 func edit_block_steps(index: int) -> void:
+	if block_list.locked:
+		return
 	var source := blocks[index].strip_edges()
 	if source != "move()" and not source.begins_with("coder.forward("):
 		return
@@ -692,6 +736,8 @@ func move_block(amount: int) -> void:
 	reorder_blocks(selection[0], selection[0] + amount)
 
 func reorder_blocks(index: int, target: int) -> void:
+	if block_list.locked:
+		return
 	if index != target and target >= 0 and target < blocks.size():
 		var source: String = blocks.pop_at(index)
 		blocks.insert(target, source)
@@ -699,6 +745,8 @@ func reorder_blocks(index: int, target: int) -> void:
 		block_list.select(target)
 
 func delete_block() -> void:
+	if block_list.locked:
+		return
 	var selection := block_list.get_selected_items()
 	if not selection.is_empty():
 		blocks.remove_at(selection[0])
@@ -715,10 +763,15 @@ func reset_board() -> void:
 func update_metrics(collected: int, code_lines: int, moves: int, total_gems: int) -> void:
 	run_metrics.text = "道具 %d/%d   代码 %d   步数 %d" % [collected, total_gems, code_lines, moves]
 
+func set_execution_locked(locked: bool) -> void:
+	run_button.disabled = locked
+	block_list.locked = locked
+	editor.editable = not locked
+
 func reset_run() -> void:
 	revision += 1
 	reset_board()
-	run_button.disabled = false
+	set_execution_locked(false)
 	next_button.visible = false
 	show_run_status("等待运行")
 	update_metrics(0, 0, 0, board.gems.size())
@@ -742,14 +795,14 @@ func run_program() -> void:
 		notice.popup_centered(Vector2i(320, 135))
 		return
 	reset_run()
-	run_button.disabled = true
+	set_execution_locked(true)
 	var current := revision
 	var program := Program.new()
 	if course == 2:
 		var translated := CppCourse.translate(source)
 		if translated.has("error"):
 			show_run_status(translated.error)
-			run_button.disabled = false
+			set_execution_locked(false)
 			return
 		source = translated.source
 	program.run(source, board.tiles, board.gems)
@@ -768,7 +821,7 @@ func run_program() -> void:
 		if before != board.robot_position:
 			moves += 1
 		update_metrics(total_gems - board.gems.size(), program.rows.size(), moves, total_gems)
-	run_button.disabled = false
+	set_execution_locked(false)
 	var collected: int = total_gems - program.gems.size()
 	var failure: String = program.error
 	if failure.is_empty() and not program.gems.is_empty():
@@ -784,14 +837,14 @@ func run_program() -> void:
 		completed_by_mode[course].append(level_index)
 	progress_label.text = progress_text()
 	var saved := save_progress()
-	run_button.disabled = true
+	set_execution_locked(true)
 	var celebration_speed := float(playback_speed.get_selected_id())
 	board.celebrate(celebration_speed)
 	while revision == current and board.is_acting:
 		await get_tree().process_frame
 	if revision != current:
 		return
-	run_button.disabled = false
+	set_execution_locked(false)
 	show_run_status("挑战完成！" if saved else "挑战完成！本地进度写入失败。")
 	next_button.visible = true
 	show_result(true, "", collected, total_gems, program.rows.size(), moves)

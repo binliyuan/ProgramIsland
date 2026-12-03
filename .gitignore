@@ -3,3 +3,8 @@
 
 # Local screenshots and gameplay recordings
 /reference-screenshots/
+
+# Android build outputs
+*.apk
+*.apk.idsig
+*.aab
