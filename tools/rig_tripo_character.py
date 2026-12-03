@@ -6,7 +6,53 @@ from pathlib import Path
 
 import numpy as np
 
-from rebuild_blue_fin import BONES, paint_weights
+BONES = {
+    "Torso": (0, 0.54, 0), "Head": (0.045, 0.846, 0),
+    "Hem": (0, 0.667, 0), "Bow": (0.147, 0.808, 0),
+    "Tail": (-0.145, 0.594, 0), "Tuft": (-0.049, 1.218, 0),
+    **{
+        name + side: (x, y, z * sign)
+        for side, sign in (("Left", -1), ("Right", 1))
+        for name, x, y, z in (
+            ("Hair", -0.075, 0.93, 0.195),
+            ("Leg", 0, 0.410, 0.087), ("Ankle", 0.01, 0.157, 0.091),
+            ("Arm", -0.018, 0.778, 0.132), ("Wrist", 0.014, 0.58, 0.251),
+        )
+    },
+}
+
+
+def paint_weights(points):
+    x, y, z = points.T
+    lateral = np.abs(z)
+    table = np.zeros((len(points), len(BONES)))
+    ids = {name: index for index, name in enumerate(BONES)}
+
+    def ramp(value, lo, hi):
+        value = np.clip((value - lo) / (hi - lo), 0, 1)
+        return value * value * (3 - 2 * value)
+
+    table[:, ids["Torso"]] = 0.9
+    table[:, ids["Head"]] = 4.0 * ramp(y, 0.825, 0.89)
+    table[:, ids["Tuft"]] = 9.0 * ramp(y, 1.205, 1.31)
+    table[:, ids["Hem"]] = 5.0 * ramp(0.65 - y, 0.0, 0.07) * ramp(y, 0.34, 0.43)
+    table[:, ids["Tail"]] = 11.0 * ramp(-x, 0.13, 0.29) * ramp(y, 0.29, 0.35) * ramp(0.69 - y, 0, 0.09)
+    table[:, ids["Bow"]] = 2.5 * ramp(x, 0.049, 0.115) * np.exp(-((y - 0.81) / 0.035) ** 2 - (z / 0.089) ** 2)
+    for side, sign in (("Left", -1), ("Right", 1)):
+        half = ramp(z * sign, -0.028, 0.028)
+        table[:, ids["Leg" + side]] = 8 * ramp(0.47 - y, 0, 0.07) * half
+        table[:, ids["Ankle" + side]] = 14 * ramp(0.19 - y, 0, 0.10) * half
+        arm_zone = ramp(y, 0.49, 0.55) * ramp(0.87 - y, 0, 0.08) * ramp(lateral, 0.14, 0.23)
+        arm_zone *= ramp(x, -0.15, -0.04)
+        table[:, ids["Arm" + side]] = 8 * arm_zone * half
+        table[:, ids["Wrist" + side]] = 13 * arm_zone * ramp(lateral, 0.234, 0.31) * ramp(0.68 - y, 0, 0.11) * half
+        hair_zone = ramp(y, 0.58, 0.68) * ramp(1.17 - y, 0, 0.13)
+        hair_zone *= np.maximum(ramp(-x, 0.04, 0.2), ramp(lateral, 0.18, 0.28))
+        table[:, ids["Hair" + side]] = 10 * hair_zone * half
+    joint_ids = np.argsort(table, axis=1)[:, -4:][:, ::-1]
+    weights = np.take_along_axis(table, joint_ids, axis=1)
+    weights /= weights.sum(axis=1, keepdims=True)
+    return joint_ids, weights
 
 
 def rig(source: Path, destination: Path) -> None:
