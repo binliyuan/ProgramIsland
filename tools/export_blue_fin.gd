@@ -60,17 +60,25 @@ func face_mesh(source: Mesh) -> ArrayMesh:
 	return mesh
 
 func skirt_texture() -> ImageTexture:
-	var image := Image.create_empty(128, 128, false, Image.FORMAT_RGB8)
+	var image := Image.create_empty(256, 256, false, Image.FORMAT_RGB8)
+	var emblem := Board.WHALE_EMBLEM.get_image()
+	var cloth := Board.COAT_FABRIC.get_image()
 	for y in image.get_height():
 		var rise := float(y) / (image.get_height() - 1)
 		var apron_width := lerpf(0.075, 0.051, rise)
 		for x in image.get_width():
 			var u := float(x) / (image.get_width() - 1)
 			var distance := minf(u, 1.0 - u)
-			var color := Color("#2e386b")
+			var cloth_uv := Vector2(fposmod(u * 2.8, 1.0), fposmod(rise * 1.4, 1.0))
+			var cloth_sample := cloth.get_pixelv(Vector2i(cloth_uv * Vector2(cloth.get_size())))
+			var color := Color("#2e386b").lerp(cloth_sample, 0.48)
 			if distance < apron_width and rise > 0.05:
 				color = Color("#fae8d4")
 			elif (rise > 0.032 and rise < 0.08) or (absf(distance - apron_width) < 0.006 and rise > 0.07):
 				color = Color("#dba157")
+			var emblem_uv := Vector2((fposmod(u + 0.5, 1.0) - 0.5) / 0.096 + 0.5, (0.52 - rise) / 0.31)
+			if Rect2(0, 0, 1, 1).has_point(emblem_uv):
+				var sample := emblem.get_pixelv(Vector2i(emblem_uv * Vector2(emblem.get_size())))
+				color = color.lerp(sample, sample.a)
 			image.set_pixel(x, y, color)
 	return ImageTexture.create_from_image(image)

@@ -1,0 +1,91 @@
+"""Bind the Tripo character GLB to the game's animation joints."""
+import argparse
+import json
+import struct
+from pathlib import Path
+
+import numpy as np
+
+from rebuild_blue_fin import BONES, paint_weights
+
+
+def rig(source: Path, destination: Path) -> None:
+    raw = source.read_bytes()
+    magic, version, total = struct.unpack_from("<4sII", raw)
+    if (magic, version, total) != (b"glTF", 2, len(raw)):
+        raise ValueError("Expected a complete GLB 2.0 file")
+    json_length, json_type = struct.unpack_from("<I4s", raw, 12)
+    binary_length, binary_type = struct.unpack_from("<I4s", raw, 20 + json_length)
+    if json_type != b"JSON" or binary_type != b"BIN\0":
+        raise ValueError("Expected JSON and BIN chunks")
+    document = json.loads(raw[20:20 + json_length])
+    binary = bytearray(raw[28 + json_length:28 + json_length + binary_length])
+    nodes = document["nodes"]
+    if len(nodes) != 1 or nodes[0] != {"name": nodes[0]["name"], "mesh": 0}:
+        raise ValueError("Expected the original single-mesh Tripo asset")
+    primitive, = document["meshes"][0]["primitives"]
+    position_info = document["accessors"][primitive["attributes"]["POSITION"]]
+    view = document["bufferViews"][position_info["bufferView"]]
+    if position_info["componentType"] != 5126:
+        raise ValueError("Use the dequantized Tripo GLB")
+    start = view.get("byteOffset", 0) + position_info.get("byteOffset", 0)
+    position_data = np.ndarray((position_info["count"], 3), dtype="<f4", buffer=binary,
+                               offset=start, strides=(view.get("byteStride", 12), 4))
+    points = position_data.copy()
+    minimum, maximum = points.min(axis=0), points.max(axis=0)
+    # The bind joints use feet at ground level and +X forward, matching this asset.
+    center = (minimum + maximum) / 2
+    center[1] = minimum[1]
+    points = (points - center) * (1.36 / (maximum[1] - minimum[1]))
+    position_data[:] = points
+    del position_data
+    position_info["min"] = points.min(axis=0).tolist()
+    position_info["max"] = points.max(axis=0).tolist()
+
+    def accessor(data, dtype, component_type, kind):
+        values = np.asarray(data, dtype=dtype)
+        binary.extend(bytes(-len(binary) % 4))
+        document["bufferViews"].append(
+            {"buffer": 0, "byteOffset": len(binary), "byteLength": values.nbytes}
+        )
+        binary.extend(values.tobytes())
+        document["accessors"].append(
+            {"bufferView": len(document["bufferViews"]) - 1, "componentType": component_type,
+             "count": len(values), "type": kind}
+        )
+        return len(document["accessors"]) - 1
+
+    joints, weights = paint_weights(points)
+    primitive["attributes"]["JOINTS_0"] = accessor(joints, "<u2", 5123, "VEC4")
+    primitive["attributes"]["WEIGHTS_0"] = accessor(weights, "<f4", 5126, "VEC4")
+    bind = np.tile(np.eye(4, dtype=np.float32), (len(BONES), 1, 1))
+    bind[:, :3, 3] = -np.asarray(list(BONES.values()))
+    inverse_bind = accessor(bind.transpose(0, 2, 1), "<f4", 5126, "MAT4")
+    indices = list(range(3, 3 + len(BONES)))
+    document["nodes"] = [
+        {"name": "TripoBlueFin", "children": [1, 2]},
+        {"name": "TripoMesh", "mesh": 0, "skin": 0},
+        {"name": "MotionRig", "children": indices},
+        *({"name": name, "translation": list(position)} for name, position in BONES.items()),
+    ]
+    document["skins"] = [{"skeleton": 2, "joints": indices, "inverseBindMatrices": inverse_bind}]
+    document["scenes"] = [{"nodes": [0]}]
+    document["scene"] = 0
+    binary.extend(bytes(-len(binary) % 4))
+    document["buffers"] = [{"byteLength": len(binary)}]
+    header = json.dumps(document, separators=(",", ":")).encode()
+    header += b" " * (-len(header) % 4)
+    destination.write_bytes(
+        struct.pack("<4sII", b"glTF", 2, 28 + len(header) + len(binary))
+        + struct.pack("<I4s", len(header), b"JSON") + header
+        + struct.pack("<I4s", len(binary), b"BIN\0") + binary
+    )
+    print(f"Wrote {destination} with {len(BONES)} bones and {len(points):,} skinned vertices")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    rig(args.input, args.output)

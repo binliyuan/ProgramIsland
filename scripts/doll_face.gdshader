@@ -10,7 +10,7 @@ void vertex() {
 }
 
 void fragment() {
-	const vec3 skin_color = vec3(1.0, 0.75, 0.63);
+	const vec3 skin_color = vec3(0.973, 0.610, 0.440);
 	vec2 art_uv = vec2(0.5 + head_point.z / 0.89, 0.46 - head_point.y / 0.88);
 	vec2 sample_uv = art_uv;
 	float eye_distance = art_uv.y - 0.441;

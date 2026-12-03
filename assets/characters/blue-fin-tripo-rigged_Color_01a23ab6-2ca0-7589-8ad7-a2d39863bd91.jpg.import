@@ -1,0 +1,44 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://cr37qwbxk6htr"
+path.s3tc="res://.godot/imported/blue-fin-tripo-rigged_Color_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.jpg-3ce18e56d815f3ae23b5265bcc4df2a3.s3tc.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "405a0e861ebae4f880ee613835606c03"
+}
+
+[deps]
+
+source_file="res://assets/characters/blue-fin-tripo-rigged_Color_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.jpg"
+dest_files=["res://.godot/imported/blue-fin-tripo-rigged_Color_01a23ab6-2ca0-7589-8ad7-a2d39863bd91.jpg-3ce18e56d815f3ae23b5265bcc4df2a3.s3tc.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0

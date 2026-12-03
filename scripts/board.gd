@@ -1,7 +1,9 @@
 extends Node3D
 
-const DOLL_SCENE = preload("res://assets/characters/blue-fin-explorer.glb")
-const FACE_ART = preload("res://assets/characters/blue-fin-face.webp")
+const DOLL_SCENE = preload("res://assets/characters/blue-fin-tripo-rigged.glb")
+const FACE_ART = preload("res://assets/characters/blue-fin-reference-face.webp")
+const COAT_FABRIC = preload("res://assets/characters/blue-fin-twill.webp")
+const WHALE_EMBLEM = preload("res://assets/characters/blue-fin-whale-emblem.png")
 const FACE_SHADER = preload("res://scripts/doll_face.gdshader")
 const HAIR_SHADER = preload("res://scripts/doll_hair.gdshader")
 const SKIRT_SHADER = preload("res://scripts/doll_skirt.gdshader")
@@ -15,7 +17,7 @@ const ROCK = preload("res://assets/maps/rock.webp")
 const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 var robot: Node3D
 var doll: Node3D
-var face_material: ShaderMaterial
+var skeleton: Skeleton3D
 var joints: Dictionary[String, Node3D] = {}
 var walk_side := 1.0
 
@@ -147,25 +149,19 @@ func build(level: Dictionary, index := 0) -> void:
 func load_doll() -> void:
 	doll = DOLL_SCENE.instantiate()
 	robot.add_child(doll)
-	for joint_name in ["Hem", "Torso", "Bow", "Tail", "LegLeft", "LegRight", "AnkleLeft", "AnkleRight",
-			"ArmLeft", "ArmRight", "WristLeft", "WristRight", "Head", "HairLeft", "HairRight", "Tuft"]:
-		joints[joint_name] = doll.find_child(joint_name, true, false) as Node3D
-	var face := doll.find_child("FaceSurface", true, false) as MeshInstance3D
-	face_material = ShaderMaterial.new()
-	face_material.shader = FACE_SHADER
-	face_material.set_shader_parameter("face_art", FACE_ART)
-	face.material_override = face_material
-	var skirt := doll.find_child("GoldTrimSkirt", true, false) as MeshInstance3D
-	var cloth := ShaderMaterial.new()
-	cloth.shader = SKIRT_SHADER
-	skirt.material_override = cloth
-	for mesh in doll.find_children("HairSurface*", "MeshInstance3D", true, false):
-		var hair := ShaderMaterial.new()
-		hair.shader = HAIR_SHADER
-		var imported := mesh.get_active_material(0) as StandardMaterial3D
-		hair.set_shader_parameter("pigment", imported.albedo_color)
-		mesh.material_override = hair
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	skeleton = doll.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	for bone in skeleton.get_bone_count():
+		var joint := Node3D.new()
+		var joint_name := skeleton.get_bone_name(bone)
+		joint.name = joint_name
+		doll.add_child(joint)
+		joints[joint_name] = joint
+
+func sync_skeleton() -> void:
+	for bone in skeleton.get_bone_count():
+		var joint := joints[skeleton.get_bone_name(bone)]
+		skeleton.set_bone_pose_rotation(bone, joint.quaternion)
+		skeleton.set_bone_pose_scale(bone, joint.scale)
 
 func build_doll_geometry() -> void:
 	doll = Node3D.new()
@@ -181,17 +177,29 @@ func build_doll_geometry() -> void:
 	var outer_skirt := solid(doll, DollMeshes.skirt(0.230, 0.479, 0.339, 0.154, 0.019), navy, Vector3.ZERO)
 	var cloth := ShaderMaterial.new()
 	cloth.shader = SKIRT_SHADER
+	cloth.set_shader_parameter("whale_emblem", WHALE_EMBLEM)
+	cloth.set_shader_parameter("twill", COAT_FABRIC)
 	outer_skirt.material_override = cloth
 	solid(doll, DollMeshes.skirt(0.205, 0.232, 0.329, 0.311, 0.014), cuff, Vector3.ZERO)
 	for side: float in [-1.0, 1.0]:
 		var pocket := rounded(doll, Vector3(0.056, 0.102, 0.097), navy.lightened(0.15), Vector3(0.224, 0.337, 0.18 * side))
 		pocket.rotation.y = -0.45 * side
-		rounded(doll, Vector3(0.025, 0.023, 0.046), gold, Vector3(0.257, 0.359, 0.18 * side))
+		var flap := rounded(doll, Vector3(0.040, 0.047, 0.113), navy.lightened(0.21),
+			Vector3(0.245, 0.365, 0.176 * side))
+		flap.rotation.y = -0.45 * side
+		var buckle := box(doll, Vector3(0.024, 0.035, 0.040), gold, Vector3(0.263, 0.337, 0.177 * side))
+		buckle.rotation.y = -0.45 * side
+		var inset := box(doll, Vector3(0.025, 0.019, 0.026), navy, Vector3(0.270, 0.337, 0.173 * side))
+		inset.rotation.y = -0.45 * side
 	group_doll_parts(skirt_start, "Hem", Vector3(0, 0.45, 0))
 
 	var torso_start := doll.get_child_count()
-	rounded(doll, Vector3(0.35, 0.30, 0.37), navy, Vector3(0, 0.518, 0))
+	var bodice := rounded(doll, Vector3(0.35, 0.30, 0.37), navy, Vector3(0, 0.518, 0))
+	apply_twill(bodice)
 	rounded(doll, Vector3(0.073, 0.197, 0.146), cuff, Vector3(0.157, 0.508, 0))
+	for side: float in [-1.0, 1.0]:
+		var collar_tip := rounded(doll, Vector3(0.078, 0.111, 0.071), cuff, Vector3(0.155, 0.561, side * 0.103))
+		collar_tip.rotation.x = side * 0.5
 	for fold in range(-3, 4):
 		rounded(doll, Vector3(0.084, 0.064, 0.062), cuff,
 			Vector3(0.143 + 0.013 * (3 - absi(fold)), 0.585 - 0.009 * (3 - absi(fold)), fold * 0.037))
@@ -226,24 +234,39 @@ func build_doll_geometry() -> void:
 		var ankle_start := doll.get_child_count()
 		rounded(doll, Vector3(0.241, 0.057, 0.158), cuff, Vector3(0.042, 0.035, side * 0.119))
 		rounded(doll, Vector3(0.235, 0.125, 0.15), navy, Vector3(0.038, 0.088, side * 0.119))
-		rounded(doll, Vector3(0.043, 0.022, 0.088), hair_light, Vector3(0.069, 0.147, side * 0.119))
+		for lace in 2:
+			rounded(doll, Vector3(0.020, 0.014, 0.068), cuff, Vector3(0.069 + lace * 0.032, 0.148 - lace * 0.013, side * 0.119))
+		for loop_side: float in [-1.0, 1.0]:
+			var shoe_bow := rounded(doll, Vector3(0.058, 0.031, 0.067), hair_light,
+				Vector3(0.028, 0.153, side * 0.119 + loop_side * 0.030))
+			shoe_bow.rotation.y = loop_side * 0.39
 		group_doll_parts(ankle_start, "Ankle" + suffix, Vector3(0, 0.097, side * 0.119))
 		group_doll_parts(leg_start, "Leg" + suffix, Vector3(0, 0.25, side * 0.119))
 		var arm_start := doll.get_child_count()
-		var sleeve := rounded(doll, Vector3(0.165, 0.26, 0.163), navy, Vector3(0.022, 0.49, side * 0.228))
-		sleeve.rotation.x = side * 0.54
+		var sleeve := rounded(doll, Vector3(0.148, 0.267, 0.147), navy, Vector3(0.018, 0.483, side * 0.217))
+		sleeve.rotation.x = -side * 0.44
+		apply_twill(sleeve)
 		var wrist_start := doll.get_child_count()
-		rounded(doll, Vector3(0.132, 0.067, 0.137), gold, Vector3(0.036, 0.395, side * 0.277))
-		rounded(doll, Vector3(0.138, 0.043, 0.142), cuff, Vector3(0.037, 0.371, side * 0.293))
-		rounded(doll, Vector3(0.095, 0.103, 0.104), peach, Vector3(0.054, 0.333, side * 0.306))
-		rounded(doll, Vector3(0.052, 0.064, 0.049), peach, Vector3(0.094, 0.348, side * 0.282))
-		group_doll_parts(wrist_start, "Wrist" + suffix, Vector3(0.04, 0.385, side * 0.285))
+		var wrist := Vector3(0.030, 0.371, side * 0.276)
+		var cuff_axis := Vector3(0, 0.86, -side * 0.51).normalized()
+		add_cuff(wrist + cuff_axis * 0.020, cuff_axis, 0.071, 0.087, navy, true)
+		add_cuff(wrist + cuff_axis * 0.024, cuff_axis, 0.073, 0.011, gold)
+		for fold in 10:
+			var angle := TAU * float(fold) / 10.0
+			var outward := Vector3.RIGHT * cos(angle) + Vector3.RIGHT.cross(cuff_axis) * sin(angle)
+			rounded(doll, Vector3(0.042, 0.032, 0.041), cuff, wrist - cuff_axis * 0.029 + outward * 0.054)
+		var stud := rounded(doll, Vector3(0.026, 0.028, 0.030), gold, wrist + Vector3.RIGHT * 0.072)
+		var metal := stud.material_override as StandardMaterial3D
+		metal.metallic = 0.60
+		metal.roughness = 0.29
+		build_hand(wrist - cuff_axis * 0.031, side, peach)
+		group_doll_parts(wrist_start, "Wrist" + suffix, wrist)
 		group_doll_parts(arm_start, "Arm" + suffix, Vector3(0, 0.563, side * 0.175))
 
 	var head_start := doll.get_child_count()
 	rounded(doll, Vector3(0.64, 0.61, 0.69), hair, Vector3(-0.065, 0.84, 0))
-	var face := rounded(doll, Vector3(0.46, 0.47, 0.617), peach, Vector3(0.113, 0.796, 0))
-	face_material = ShaderMaterial.new()
+	var face := rounded(doll, Vector3(0.46, 0.475, 0.626), peach, Vector3(0.115, 0.793, 0))
+	var face_material := ShaderMaterial.new()
 	face_material.shader = FACE_SHADER
 	face_material.set_shader_parameter("face_art", FACE_ART)
 	face.material_override = face_material
@@ -302,6 +325,44 @@ func build_doll_geometry() -> void:
 
 	group_doll_parts(head_start, "Head", Vector3(0, 0.63, 0))
 
+func apply_twill(item: MeshInstance3D) -> void:
+	var fabric := item.material_override as StandardMaterial3D
+	fabric.albedo_color = Color("#f5f0ff")
+	fabric.albedo_texture = COAT_FABRIC
+	fabric.uv1_scale = Vector3(1.5, 1.5, 1.0)
+	fabric.roughness = 0.87
+
+func add_cuff(center: Vector3, axis: Vector3, radius: float, height: float, color: Color,
+		use_twill := false) -> void:
+	var band := CylinderMesh.new()
+	band.top_radius = radius * 0.94
+	band.bottom_radius = radius
+	band.height = height
+	band.radial_segments = 24
+	var mesh := solid(doll, band, color, center)
+	mesh.basis = Basis(Vector3.RIGHT, axis, Vector3.RIGHT.cross(axis))
+	if use_twill:
+		apply_twill(mesh)
+	else:
+		var metal := mesh.material_override as StandardMaterial3D
+		metal.metallic = 0.42
+		metal.roughness = 0.33
+
+func build_hand(wrist: Vector3, side: float, skin: Color) -> void:
+	var palm_center := wrist + Vector3(0.017, -0.040, 0.016 * side)
+	var palm := rounded(doll, Vector3(0.051, 0.072, 0.072), skin, palm_center)
+	palm.rotation.x = -0.30 * side
+	var lengths := [0.044, 0.050, 0.046, 0.034]
+	for index in lengths.size():
+		var finger_length: float = lengths[index]
+		var base := palm_center + Vector3(0.003, -0.023, side * (-0.026 + 0.016 * index))
+		var tip := base + Vector3(0.010, -finger_length, side * (-0.015 + index * 0.009))
+		var middle := base.lerp(tip, 0.58) + Vector3(-0.006, 0, 0)
+		solid(doll, DollMeshes.tapered_curve([base, middle, tip], 0.010, 0.009), skin, Vector3.ZERO)
+	var thumb := palm_center + Vector3(0.021, 0.005, -side * 0.022)
+	solid(doll, DollMeshes.tapered_curve([thumb, thumb + Vector3(0.010, -0.013, -side * 0.022),
+		thumb + Vector3(0.017, -0.033, -side * 0.032)], 0.012, 0.011), skin, Vector3.ZERO)
+
 func sculpt(points: Array[Vector3], width: float, depth: float, color: Color) -> MeshInstance3D:
 	var lock := solid(doll, DollMeshes.tapered_curve(points, width, depth), color, Vector3.ZERO)
 	var finish := ShaderMaterial.new()
@@ -321,7 +382,10 @@ func group_doll_parts(start: int, joint_name: String, pivot: Vector3) -> void:
 	joints[joint_name] = joint
 
 func _process(delta: float) -> void:
-	if is_acting or not is_instance_valid(doll):
+	if not is_instance_valid(skeleton):
+		return
+	if is_acting:
+		sync_skeleton()
 		return
 	idle_time += delta
 	var blend := minf(idle_time * 5.0, 1.0)
@@ -333,21 +397,15 @@ func _process(delta: float) -> void:
 	joints["HairRight"].rotation.x = -0.05 * breath
 	joints["Tuft"].rotation.z = 0.055 * sin(idle_time * 3.0 - 0.4) * blend
 	joints["Tail"].rotation.y = 0.13 * sin(idle_time * 1.9) * blend
-	var blink_time := fposmod(idle_time + 0.6, 3.6)
-	var openness := 1.0
-	if blink_time < 0.15:
-		openness -= 0.93 * sin(blink_time * PI / 0.15)
-	set_eyes(openness)
-
-func set_eyes(openness: float) -> void:
-	face_material.set_shader_parameter("eye_open", openness)
+	sync_skeleton()
 
 func clear_pose() -> void:
 	doll.position = Vector3.ZERO
-	set_eyes(1.0)
 	for joint in joints.values():
 		joint.rotation = Vector3.ZERO
 		joint.scale = Vector3.ONE
+	if is_instance_valid(skeleton):
+		sync_skeleton()
 
 func begin_action() -> void:
 	is_acting = true
@@ -382,7 +440,6 @@ func pose_walk(progress: float, side: float) -> void:
 	joints["Tuft"].rotation.z = -0.31 * transfer - 0.12 * landing
 	joints["Bow"].rotation.z = 0.15 * transfer + 0.15 * landing
 	joints["Tail"].rotation = Vector3(0, 0.34 * transfer, 0.17 * lift)
-	set_eyes(1.0 + lift * 0.04 - landing * 0.19)
 
 func pose_turn(progress: float, side: float) -> void:
 	var lean := sin(progress * PI) * side
@@ -421,7 +478,6 @@ func pose_recoil(progress: float, blocked: bool) -> void:
 	joints["ArmRight"].rotation.x = 0.32 * recoil
 	joints["Tail"].rotation.z = -0.24 * recoil
 	joints["Tuft"].rotation.z = 0.28 * recoil
-	set_eyes(1.0 - 0.28 * recoil)
 
 func pose_celebration(progress: float) -> void:
 	var jump := maxf(0.0, sin((progress - 0.13) / 0.72 * PI)) if progress > 0.13 and progress < 0.85 else 0.0
