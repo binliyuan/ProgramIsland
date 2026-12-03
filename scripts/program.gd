@@ -8,6 +8,7 @@ var heading := 0
 var tiles: Dictionary
 var gems: Dictionary
 var budget := 300
+var variables: Dictionary[String, int] = {}
 
 const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
@@ -30,8 +31,10 @@ func run(source: String, level_tiles: Dictionary, level_gems: Dictionary) -> voi
 
 func parse(index: int, indent: int, depth := 0) -> Dictionary:
 	var commands: Array[Dictionary] = []
-	var forward_pattern := RegEx.create_from_string("^coder[.]forward[(]([0-9]{1,2})[)]$")
-	var loop_pattern := RegEx.create_from_string("^for [a-zA-Z_][a-zA-Z_0-9]* in range\\(([0-9]{1,2})\\):$")
+	var argument := "([0-9]{1,2}|[a-zA-Z_][a-zA-Z_0-9]*)"
+	var forward_pattern := RegEx.create_from_string("^coder[.]forward\\(\\s*" + argument + "\\s*\\)$")
+	var loop_pattern := RegEx.create_from_string("^for [a-zA-Z_][a-zA-Z_0-9]* in range\\(\\s*" + argument + "\\s*\\):$")
+	var assignment := RegEx.create_from_string("^([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*" + argument + "$")
 	if depth > 12:
 		error = "代码嵌套太深。"
 	while index < rows.size() and error.is_empty():
@@ -44,11 +47,14 @@ func parse(index: int, indent: int, depth := 0) -> Dictionary:
 		var code: String = row.code
 		var repeat := loop_pattern.search(code)
 		var forward := forward_pattern.search(code)
+		var assign := assignment.search(code)
 		index += 1
 		if code in ["move()", "left()", "right()", "collect()"]:
 			commands.append({"code": code})
 		elif forward != null:
-			commands.append({"code": "repeat_moves", "body": [{"code": "move()"}], "count": int(forward.get_string(1))})
+			commands.append({"code": "repeat", "body": [{"code": "move()"}], "count": forward.get_string(1)})
+		elif assign != null:
+			commands.append({"code": "assign", "name": assign.get_string(1), "value": assign.get_string(2)})
 		elif repeat != null or code == "if can_move():" or code == "if on_crystal():":
 			if index >= rows.size() or rows[index].indent <= indent:
 				error = "循环或条件下至少需要一条缩进指令。"
@@ -57,7 +63,8 @@ func parse(index: int, indent: int, depth := 0) -> Dictionary:
 			index = body.next
 			var command := {"code": code, "body": body.commands, "count": 0}
 			if repeat != null:
-				command.count = int(repeat.get_string(1))
+				command.code = "repeat"
+				command.count = repeat.get_string(1)
 			elif index < rows.size() and rows[index].indent == indent and rows[index].code == "else:":
 				index += 1
 				if index >= rows.size() or rows[index].indent <= indent:
@@ -70,6 +77,14 @@ func parse(index: int, indent: int, depth := 0) -> Dictionary:
 		else:
 			error = "暂不支持这条指令：%s" % code
 	return {"commands": commands, "next": index}
+
+func resolve_integer(token: String) -> int:
+	if token.is_valid_int():
+		return int(token)
+	if variables.has(token):
+		return variables[token]
+	error = "变量 %s 尚未赋值。" % token
+	return 0
 
 func execute(commands: Array) -> void:
 	for command: Dictionary in commands:
@@ -98,8 +113,12 @@ func execute(commands: Array) -> void:
 			"if can_move():", "if on_crystal():":
 				var passes := tiles.has(ahead) if code == "if can_move():" else gems.has(position)
 				execute(command.body if passes else command.get("else", []))
-			_:
-				for iteration in range(command.count):
+			"assign":
+				var value := resolve_integer(command.value)
+				if error.is_empty():
+					variables[command.name] = value
+			"repeat":
+				for iteration in range(resolve_integer(command.count)):
 					execute(command.body)
 					if not error.is_empty():
 						break

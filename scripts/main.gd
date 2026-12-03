@@ -57,6 +57,7 @@ var playback_speed: OptionButton
 var progress_label: Label
 var editor: CodeEdit
 var terminal: Label
+var execution_log: PackedStringArray = []
 var code_font_size := 16
 var block_list: BlockWorkspace
 var block_indent: SpinBox
@@ -568,32 +569,66 @@ func open_level(index: int) -> void:
 	var python := column(code_panel)
 	code_panel.name = COURSES[course] if course != 0 else "Python"
 	editor = CodeEdit.new()
-	editor.placeholder_text = "coder.forward(1);" if course == 2 else "coder.forward(1)\nright()\ncoder.forward(1)"
+	editor.placeholder_text = "// 点击指令卡，或在这里编写 C++" if course == 2 else "# 点击指令卡，或在这里编写 Python"
 	editor.gutters_draw_line_numbers = true
+	editor.highlight_current_line = true
 	editor.indent_automatic = true
+	editor.indent_use_spaces = true
 	editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	editor.custom_minimum_size.y = 90
+	editor.add_theme_stylebox_override("normal", style(Color("#191d30"), 4, 12))
+	editor.add_theme_color_override("line_number_color", Color("#8196c5"))
+	editor.add_theme_color_override("font_color", Color("#e4ecff"))
+	editor.add_theme_color_override("current_line_color", Color("#263248"))
+	editor.syntax_highlighter = make_code_highlighter()
 	python.add_child(editor)
 	editor.add_theme_font_size_override("font_size", code_font_size)
 	var code_tools := row(python)
-	button(code_tools, "撤销", editor.undo)
-	button(code_tools, "重做", editor.redo)
-	button(code_tools, "放大", zoom_code.bind(2))
-	button(code_tools, "缩小", zoom_code.bind(-2))
-	button(code_tools, "恢复缩放", zoom_code.bind(0))
-	button(code_tools, "复制代码", func(): DisplayServer.clipboard_set(editor.text))
-	var snippets := row(python)
-	button(snippets, "前进指令", insert_code.bind("coder.forward(1);" if course == 2 else "coder.forward(1)"))
+	code_tools.alignment = BoxContainer.ALIGNMENT_END
+	button(code_tools, "↶", func():
+		if editor.editable:
+			editor.undo()
+	).tooltip_text = "撤销"
+	button(code_tools, "↷", func():
+		if editor.editable:
+			editor.redo()
+	).tooltip_text = "重做"
+	button(code_tools, "⊕", zoom_code.bind(2)).tooltip_text = "放大"
+	button(code_tools, "⊖", zoom_code.bind(-2)).tooltip_text = "缩小"
+	button(code_tools, "◎", zoom_code.bind(0)).tooltip_text = "恢复缩放"
+	button(code_tools, "复制", func(): DisplayServer.clipboard_set(editor.text)).tooltip_text = "复制代码"
+	var library := column(panel(python, Color("#242e4b"), 10), 7)
+	label(library, "Coder   ·   指令与例子", 15, Color("#9dbcf8"))
+	var snippets := row(library)
+	var examples := MenuButton.new()
+	examples.text = "语法例子 ▾"
+	for example in ["整数变量", "for 循环", "if / else 分支"]:
+		examples.get_popup().add_item(example)
+	examples.get_popup().id_pressed.connect(func(id: int): insert_snippet(language_example(id)))
+	snippets.add_child(examples)
+	var robot_commands: Array[String] = ["coder.forward(1)", "left()", "right()", "collect()"]
+	var names: Array[String] = ["前进 1 步", "左转", "右转", "收集"]
+	for command_index in robot_commands.size():
+		var command := robot_commands[command_index] + (";" if course == 2 else "")
+		var tile := map_button(snippets, names[command_index], insert_snippet.bind(command), Color("#405d9c"))
+		tile.tooltip_text = command
 	if course == 1:
-		var import_blocks := button(snippets, "从积木生成代码", func():
-			var block_draft: Dictionary = drafts.get(Vector2i(0, level_index), {})
-			editor.text = "\n".join(block_draft.get("blocks", []))
+		var block_draft: Dictionary = drafts.get(Vector2i(0, level_index), {})
+		var toolbar_import := button(code_tools, "导入积木", func():
+			if editor.editable:
+				editor.text = "\n".join(block_draft.get("blocks", []))
 		)
-		import_blocks.disabled = not drafts.has(Vector2i(0, index))
-	terminal = label(python, "终端  等待运行", 14, Color("#d5e2ff"))
+		toolbar_import.disabled = block_draft.is_empty()
+	var output := column(panel(python, Color("#1e263e"), 10), 4)
+	label(output, "终端", 15, Color("#e2eaff"))
+	var log_scroll := ScrollContainer.new()
+	log_scroll.custom_minimum_size.y = 64
+	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	output.add_child(log_scroll)
+	terminal = label(log_scroll, "等待运行", 14, Color("#bdd1fc"))
 	terminal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var cpp_reference := "coder.forward(1); 前进  right(); 右转  collect(); 收集\nfor (int i = 0; i < 3; ++i) { … } 循环\nif (can_move()) { … } else { … } 条件"
-	var reference := label(python, cpp_reference if course == 2 else "move() 前进   left() 左转   right() 右转   collect() 收集\nfor i in range(3): 循环   if can_move(): 前方可通行\nif on_crystal(): 脚下有晶体   else: 否则", 13, Color("#adc0e8"))
-	reference.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	expand(terminal)
+	execution_log.clear()
 	var draft: Dictionary = drafts.get(Vector2i(course, index), {})
 	blocks.assign(draft.get("blocks", []))
 	block_history.assign(draft.get("history", [blocks.duplicate()]))
@@ -605,6 +640,42 @@ func open_level(index: int) -> void:
 	refresh_blocks()
 	run_button = map_button(board_actions, "▶  运行程序", run_program, Color("#c56d25"))
 
+func make_code_highlighter() -> CodeHighlighter:
+	var syntax := CodeHighlighter.new()
+	for keyword in ["for", "if", "else", "range", "int"]:
+		syntax.add_keyword_color(keyword, Color("#dd9dff"))
+	for command in ["coder", "forward", "left", "right", "collect", "can_move", "on_crystal"]:
+		syntax.add_keyword_color(command, Color("#89dfff"))
+	syntax.number_color = Color("#ffd388")
+	syntax.symbol_color = Color("#a8c0ff")
+	syntax.add_color_region("//" if course == 2 else "#", "", Color("#8399b7"), true)
+	return syntax
+
+func language_example(index: int) -> String:
+	if course == 2:
+		return [
+			"int steps = 2;\ncoder.forward(steps);",
+			"for (int i = 0; i < 2; ++i) {\n    coder.forward(1);\n}",
+			"if (can_move()) {\n    coder.forward(1);\n} else {\n    right();\n}"
+		][index]
+	return [
+		"steps = 2\ncoder.forward(steps)",
+		"for i in range(2):\n    coder.forward(1)",
+		"if can_move():\n    coder.forward(1)\nelse:\n    right()"
+	][index]
+
+func insert_snippet(source: String) -> void:
+	if not editor.editable:
+		return
+	editor.grab_focus()
+	var line := editor.get_line(editor.get_caret_line())
+	var indentation := " ".repeat(line.length() - line.strip_edges(true, false).length())
+	if not line.strip_edges().is_empty():
+		editor.set_caret_column(line.length())
+		source = "\n" + source
+	source = source.replace("\n", "\n" + indentation) if not indentation.is_empty() else source
+	editor.insert_text_at_caret(source)
+
 func zoom_code(offset: int) -> void:
 	code_font_size = 16 if offset == 0 else clampi(code_font_size + offset, 12, 28)
 	editor.add_theme_font_size_override("font_size", code_font_size)
@@ -615,7 +686,17 @@ func insert_code(source: String) -> void:
 
 func show_run_status(message: String) -> void:
 	status.text = message
-	terminal.text = "终端  " + message
+	if execution_log.is_empty():
+		terminal.text = message
+	else:
+		terminal.text = "\n".join(execution_log) + "\n" + message
+
+func log_step(step: String, step_number: int) -> void:
+	var description: String = {"move()":"前进 1 步", "left()":"左转", "right()":"右转", "collect()":"收集晶体"}[step]
+	if execution_log.size() == 3:
+		execution_log.remove_at(0)
+	execution_log.append("%02d  %s" % [step_number, description])
+	terminal.text = "\n".join(execution_log)
 
 func remember() -> void:
 	drafts[Vector2i(course, level_index)] = {
@@ -773,6 +854,7 @@ func reset_run() -> void:
 	reset_board()
 	set_execution_locked(false)
 	next_button.visible = false
+	execution_log.clear()
 	show_run_status("等待运行")
 	update_metrics(0, 0, 0, board.gems.size())
 
@@ -809,7 +891,10 @@ func run_program() -> void:
 	var total_gems: int = board.gems.size()
 	var moves := 0
 	update_metrics(0, program.rows.size(), moves, total_gems)
+	var executed := 0
 	for step: String in program.steps:
+		executed += 1
+		log_step(step, executed)
 		status.text = "正在执行  " + step
 		var before: Vector2i = board.robot_position
 		var speed := float(playback_speed.get_selected_id())

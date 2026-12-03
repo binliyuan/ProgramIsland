@@ -4,8 +4,9 @@ extends RefCounted
 static func translate(source: String) -> Dictionary:
 	var depth := 0
 	var output := PackedStringArray()
-	var forward := RegEx.create_from_string("^coder\\.forward\\s*\\(\\s*([0-9]{1,2})\\s*\\);$")
-	var loop := RegEx.create_from_string("^for\\s*\\(\\s*int\\s+([a-zA-Z_]\\w*)\\s*=\\s*0\\s*;\\s*\\1\\s*<\\s*([0-9]{1,2})\\s*;\\s*(?:\\1\\+\\+|\\+\\+\\1)\\s*\\)\\s*\\{$")
+	var forward := RegEx.create_from_string("^coder\\.forward\\s*\\(\\s*([0-9]{1,2}|[a-zA-Z_]\\w*)\\s*\\);$")
+	var loop := RegEx.create_from_string("^for\\s*\\(\\s*int\\s+([a-zA-Z_]\\w*)\\s*=\\s*0\\s*;\\s*\\1\\s*<\\s*([0-9]{1,2}|[a-zA-Z_]\\w*)\\s*;\\s*(?:\\1\\+\\+|\\+\\+\\1)\\s*\\)\\s*\\{$")
+	var assignment := RegEx.create_from_string("^(?:int\\s+)?([a-zA-Z_]\\w*)\\s*=\\s*([0-9]{1,2}|[a-zA-Z_]\\w*)\\s*;$")
 	var conditions := RegEx.create_from_string("^if\\s*\\(\\s*(can_move|on_crystal)\\(\\)\\s*\\)\\s*\\{$")
 	for raw in source.split("\n"):
 		var line := raw.get_slice("//", 0).strip_edges()
@@ -23,6 +24,7 @@ static func translate(source: String) -> Dictionary:
 		var repeat := loop.search(line)
 		var condition := conditions.search(line)
 		var steps := forward.search(line)
+		var variable := assignment.search(line)
 		var instruction := ""
 		if repeat != null:
 			instruction = "for %s in range(%s):" % [repeat.get_string(1), repeat.get_string(2)]
@@ -30,6 +32,8 @@ static func translate(source: String) -> Dictionary:
 			instruction = "if %s():" % condition.get_string(1)
 		elif steps != null:
 			instruction = "coder.forward(%s)" % steps.get_string(1)
+		elif variable != null:
+			instruction = "%s = %s" % [variable.get_string(1), variable.get_string(2)]
 		elif line == "else {":
 			instruction = "else:"
 		elif line in ["coder.forward;", "move();", "left();", "right();", "collect();"]:
