@@ -1,0 +1,5 @@
+.godot/
+.DS_Store
+
+# Local screenshots and gameplay recordings
+/reference-screenshots/
