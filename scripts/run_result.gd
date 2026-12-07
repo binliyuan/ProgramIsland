@@ -12,7 +12,7 @@ var layout: Control
 var knowledge_panel: PanelContainer
 var knowledge_toggle: Button
 
-func show_result(success: bool, detail: String, metrics: Array[String], topic: String, next_caption: String) -> void:
+func show_result(success: bool, detail: String, metrics: Array[String], topic: String, next_caption: String, stars := 0) -> void:
 	color = Color("#060915b8")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layout = Control.new()
@@ -58,6 +58,16 @@ func show_result(success: bool, detail: String, metrics: Array[String], topic: S
 
 	var meter_x := 544
 	for index in 3:
+		if OS.has_feature("web"):
+			var bolt_shape := Polygon2D.new()
+			bolt_shape.polygon = PackedVector2Array([
+				Vector2(25, 0), Vector2(3, 39), Vector2(20, 39),
+				Vector2(12, 68), Vector2(44, 29), Vector2(26, 29), Vector2(36, 0)
+			])
+			bolt_shape.position = Vector2(meter_x + index * 83 + 9, 263)
+			bolt_shape.color = Color("#ffd16c") if success else Color("#8492c8")
+			layout.add_child(bolt_shape)
+			continue
 		var bolt := text_at("ϟ", Rect2(meter_x + index * 83, 248, 65, 101), 77,
 			Color("#ffd16c") if success else Color("#3c4676"))
 		bolt.add_theme_constant_override("outline_size", 7)
@@ -69,7 +79,17 @@ func show_result(success: bool, detail: String, metrics: Array[String], topic: S
 		text_at("失败了不要气馁，可以再尝试尝试，或者寻求他人帮助哦～",
 			Rect2(423, 440, 533, 39), 17, Color.WHITE)
 	else:
-		text_at("获得 3 能量", Rect2(526, 449, 257, 34), 19, Color("#ffe69d"))
+		# 三星评价：达成 1/2/3 星
+		for index in 3:
+			var lit := index < stars
+			var icon := text_at("★" if lit else "☆",
+				Rect2(546 + index * 62, 438, 58, 48), 40,
+				Color("#ffd96b") if lit else Color("#6b7ba8"))
+			icon.add_theme_constant_override("outline_size", 5)
+			icon.add_theme_color_override("font_outline_color",
+				Color("#b47714") if lit else Color("#3a4468"))
+		var verdict: String = ["完成任务", "代码很简洁", "完美无与伦比"][clampi(stars - 1, 0, 2)]
+		text_at(verdict, Rect2(526, 482, 257, 26), 17, Color("#ffe69d"))
 	result_button("修改我的答案", Rect2(459, 548, 170, 54), Color("#4285e9"), edit_requested.emit)
 	result_button(next_caption, Rect2(675, 548, 145, 54), Color("#e49a42"), next_requested.emit)
 	build_knowledge(topic)

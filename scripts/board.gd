@@ -23,6 +23,11 @@ var step_tint := Color.WHITE
 var camera_pivot: Node3D
 var gems := {}
 var tiles := {}
+var animals := {}
+var animal_nodes := {}
+var vehicle_cell := Vector2i(-9999, -9999)
+var vehicle_tiles := {}
+var start_cell := Vector2i.ZERO
 var robot_position := Vector2i.ZERO
 var heading := 0
 
@@ -58,6 +63,12 @@ func outcrop(where: Vector3, height: float, texture: Texture2D, tint: Color, ang
 	solid(self, stone, tint, where + Vector3.UP * height * 0.5, texture).rotation.y = angle
 
 func build(level: Dictionary, index := 0) -> void:
+	tiles.clear()
+	gems.clear()
+	animals.assign(level.get("animals", {}))
+	animal_nodes.clear()
+	vehicle_tiles.clear()
+	vehicle_cell = Vector2i(-9999, -9999)
 	var biome := [0, 0, 1, 2, 1, 1, 2][index % 7] as int
 	var palettes := [Color("#bfdbea"), Color("#a4bfa5"), Color("#dfb693")]
 	var ground_textures := [ICE, MOSS, SANDSTONE]
@@ -87,7 +98,20 @@ func build(level: Dictionary, index := 0) -> void:
 			if symbol == ".":
 				continue
 			var point := Vector2i(x, y)
+			if symbol == "^":
+				# 冰裂缝：不可站立，需要跳跃越过，画出裂开的地表
+				rect = rect.expand(point + Vector2i.ONE)
+				var seam := at(point)
+				box(self, Vector3(0.96, 0.16, 0.96), Color("#12324a"),
+					seam + Vector3.DOWN * 0.62, ROCK)
+				continue
 			tiles[point] = true
+			if symbol == "S":
+				start_cell = point
+				robot_position = point
+			elif symbol == "V":
+				vehicle_tiles[point] = true
+				vehicle_cell = point
 			rect = rect.expand(point + Vector2i.ONE)
 			var spot := at(point)
 			box(self, Vector3(0.98, 0.86, 0.98), palettes[biome], spot + Vector3.DOWN * 0.43, ROCK)
@@ -109,6 +133,12 @@ func build(level: Dictionary, index := 0) -> void:
 				var crystal := box(self, Vector3(0.27, 0.34, 0.27), Color("#7359d1"), spot + Vector3.UP * 0.29)
 				crystal.rotation_degrees = Vector3(28, 36, 28)
 				gems[point] = crystal
+	# 企鹅与雪橇
+	for cell: Vector2i in animals:
+		spawn_penguin(cell, String(animals[cell]))
+	for cell: Vector2i in vehicle_tiles:
+		spawn_sled(cell)
+	# 地形外侧的冰岩装饰
 	for x in range(rect.size.x):
 		if x > 0 and x < rect.size.x - 1 and x % 2 == 0:
 			continue
@@ -120,6 +150,7 @@ func build(level: Dictionary, index := 0) -> void:
 	robot = Node3D.new()
 	add_child(robot)
 	load_doll()
+	robot.position = at(robot_position)
 	var center := Vector3((rect.size.x - 1) * 0.5, 0, (rect.size.y - 1) * 0.5)
 	camera_pivot = Node3D.new()
 	add_child(camera_pivot)
@@ -130,6 +161,67 @@ func build(level: Dictionary, index := 0) -> void:
 	camera.size = maxf(5.4, float(rect.size.x + rect.size.y) * 0.9)
 	camera.position = Vector3(6, 6.5, 8)
 	camera.look_at(center)
+
+## 企鹅：阿德利企鹅造型（黑背、白腹、橙色喙与脚）
+func spawn_penguin(cell: Vector2i, kind: String) -> void:
+	var node := Node3D.new()
+	node.name = "Penguin%02d%02d" % [cell.x, cell.y]
+	add_child(node)
+	node.position = at(cell)
+	var happy := kind != "hungry"
+	var body := box(node, Vector3(0.24, 0.40, 0.24), Color("#22293a"),
+		Vector3(0, 0.22, 0))
+	var belly := box(node, Vector3(0.19, 0.30, 0.10), Color("#f4f7ff"),
+		Vector3(0, 0.19, 0.09))
+	var head := box(node, Vector3(0.19, 0.17, 0.19), Color("#22293a"),
+		Vector3(0, 0.48, 0))
+	var face := box(node, Vector3(0.13, 0.10, 0.04), Color("#f4f7ff"),
+		Vector3(0, 0.47, 0.10))
+	var beak := box(node, Vector3(0.07, 0.05, 0.09), Color("#f2a13c"),
+		Vector3(0, 0.45, 0.16))
+	for side: float in [-1.0, 1.0]:
+		box(node, Vector3(0.07, 0.045, 0.14), Color("#f2a13c"),
+			Vector3(0.07 * side, 0.02, 0.04))
+		box(node, Vector3(0.06, 0.24, 0.10), Color("#22293a"),
+			Vector3(0.14 * side, 0.30, 0))
+	if kind == "colony":
+		body.material_override.albedo_color = Color("#3a2f4a")
+		head.material_override.albedo_color = Color("#3a2f4a")
+		# 栖息地：周围一圈保护区标记
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.62
+		ring.outer_radius = 0.70
+		var marker := solid(node, ring, Color("#7d6bc4"), Vector3(0, 0.012, 0))
+		marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif kind == "hungry":
+		# 饥饿企鹅：头顶一个提示牌
+		var sign_board := box(node, Vector3(0.16, 0.10, 0.02), Color("#f6c76a"),
+			Vector3(0, 0.66, 0))
+		sign_board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	animal_nodes[cell] = node
+	# 轻微摇摆，让企鹅看起来是活的
+	var sway := node.create_tween().set_loops()
+	sway.tween_property(head, "rotation:z", 0.10, 1.1).set_trans(Tween.TRANS_SINE)
+	sway.tween_property(head, "rotation:z", -0.10, 1.1).set_trans(Tween.TRANS_SINE)
+	if happy:
+		sway.tween_property(belly, "scale:y", 1.04, 0.8)
+
+## 雪橇：木制滑板 + 金属滑刀 + 座舱
+func spawn_sled(cell: Vector2i) -> void:
+	var node := Node3D.new()
+	node.name = "Sled%02d%02d" % [cell.x, cell.y]
+	add_child(node)
+	node.position = at(cell)
+	box(node, Vector3(0.68, 0.06, 0.34), Color("#8a5a34"), Vector3(0, 0.10, 0))
+	box(node, Vector3(0.50, 0.04, 0.26), Color("#c9b18d"), Vector3(0, 0.15, 0))
+	box(node, Vector3(0.16, 0.13, 0.28), Color("#3f6ea8"), Vector3(-0.16, 0.22, 0))
+	for side: float in [-1.0, 1.0]:
+		box(node, Vector3(0.70, 0.04, 0.04), Color("#cfd8e6"),
+			Vector3(0, 0.03, 0.17 * side))
+	# 立起的把手
+	box(node, Vector3(0.04, 0.22, 0.04), Color("#8a5a34"), Vector3(0.30, 0.20, 0.13))
+	box(node, Vector3(0.04, 0.22, 0.04), Color("#8a5a34"), Vector3(0.30, 0.20, -0.13))
+	box(node, Vector3(0.04, 0.04, 0.30), Color("#c9b18d"), Vector3(0.30, 0.31, 0))
 
 func load_doll() -> void:
 	doll = DOLL_SCENE.instantiate()
@@ -297,6 +389,45 @@ func emit_motion_effect(where: Vector3, color: Color, fragments: int, radius: fl
 		tween.tween_property(shard, "scale", Vector3.ZERO, 0.30)
 	tween.chain().tween_callback(effect.queue_free)
 
+func pose_jump(progress: float) -> void:
+	var air := sin(progress * PI)
+	doll.position.y = 0.30 * air
+	joints["LegLeft"].rotation.z = -0.55 * air
+	joints["LegRight"].rotation.z = 0.55 * air
+	joints["ArmLeft"].rotation.z = -1.10 * air
+	joints["ArmRight"].rotation.z = 1.10 * air
+	joints["Torso"].rotation.x = -0.16 * air
+	joints["Tail"].rotation.z = 0.38 * air
+
+func pose_feed(progress: float) -> void:
+	var reach := sin(progress * PI)
+	joints["Torso"].rotation.x = 0.30 * reach
+	joints["ArmRight"].rotation.z = 1.35 * reach
+	joints["WristRight"].rotation.z = 0.40 * reach
+	joints["Head"].rotation.x = 0.22 * reach
+	joints["Hem"].rotation.x = 0.14 * reach
+
+func pose_snap(progress: float) -> void:
+	var raise := sin(progress * PI)
+	joints["ArmLeft"].rotation.z = -1.55 * raise
+	joints["ArmRight"].rotation.z = -1.55 * raise
+	joints["Head"].rotation.x = -0.18 * raise
+	joints["Torso"].rotation.x = -0.10 * raise
+
+## 拍照闪光：在目标格上闪一下白片
+func flash(cell: Vector2i) -> void:
+	var burst := box(self, Vector3(0.30, 0.30, 0.30), Color("#ffffff"),
+		at(cell) + Vector3.UP * 0.36)
+	burst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := burst.material_override as StandardMaterial3D
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	burst.scale = Vector3.ONE * 0.4
+	var tween := burst.create_tween().set_parallel()
+	tween.tween_property(burst, "scale", Vector3.ONE * 2.2, 0.26).set_ease(Tween.EASE_OUT)
+	tween.tween_property(material, "albedo_color:a", 0.0, 0.30)
+	tween.chain().tween_callback(burst.queue_free)
+
 func celebrate(speed: float) -> void:
 	begin_action()
 	var tween := create_tween().set_parallel()
@@ -337,6 +468,49 @@ func animate(code: String, speed: float) -> void:
 			tween.tween_method(pose_turn.bind(float(side)), 0.0, 1.0, 0.18)
 			tween.tween_callback(emit_motion_effect.bind(at(robot_position) + Vector3.UP * 0.019,
 				step_tint, 3, 0.31, speed)).set_delay(0.10)
+		"jump()":
+			var leap: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)] * 2
+			if tiles.has(leap):
+				robot_position = leap
+				var arc := at(leap)
+				tween.tween_property(robot, "position", arc, MOVE_SECONDS * 1.5).set_trans(Tween.TRANS_SINE)
+				tween.tween_property(robot, "position:y", 0.34, MOVE_SECONDS * 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				tween.chain().tween_property(robot, "position:y", 0.0, MOVE_SECONDS * 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				tween.tween_method(pose_jump, 0.0, 1.0, MOVE_SECONDS * 1.5)
+				tween.tween_callback(emit_motion_effect.bind(at(leap) + Vector3.UP * 0.06,
+					Color("#bfe6ff"), 7, 0.40, speed, true)).set_delay(0.28)
+			else:
+				tween.tween_method(pose_recoil.bind(true), 0.0, 1.0, MOVE_SECONDS)
+		"feed()":
+			tween.tween_method(pose_feed, 0.0, 1.0, 0.34)
+			var dinner: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)]
+			if animal_nodes.has(dinner):
+				var guest: Node3D = animal_nodes[dinner]
+				tween.tween_property(guest, "scale", Vector3(1.12, 1.12, 1.12), 0.17)
+				tween.chain().tween_property(guest, "scale", Vector3.ONE, 0.17)
+				tween.tween_callback(emit_motion_effect.bind(at(dinner) + Vector3.UP * 0.22,
+					Color("#ffd28a"), 6, 0.30, speed)).set_delay(0.14)
+		"snap()":
+			tween.tween_method(pose_snap, 0.0, 1.0, 0.42)
+			tween.tween_callback(flash.bind(robot_position + DIRECTIONS[posmod(heading, 4)])).set_delay(0.18)
+		"board()", "disembark()":
+			tween.tween_method(pose_collect, 0.0, 1.0, 0.26)
+			var step_cell: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)]
+			if code == "board()" and vehicle_tiles.has(step_cell):
+				robot_position = step_cell
+				tween.tween_property(robot, "position", at(step_cell), 0.24)
+		"vehicle_left()", "vehicle_right()":
+			var sled_side := 1 if code == "vehicle_right()" else -1
+			heading += sled_side
+			tween.tween_property(robot, "rotation:y", -heading * PI / 2.0, 0.20)
+			tween.tween_method(pose_turn.bind(float(sled_side)), 0.0, 1.0, 0.20)
+		"vehicle_forward()":
+			var drive: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)]
+			if tiles.has(drive):
+				robot_position = drive
+				tween.tween_property(robot, "position", at(drive), 0.19).set_trans(Tween.TRANS_SINE)
+				tween.tween_callback(emit_motion_effect.bind(at(drive) + Vector3.UP * 0.02,
+					Color("#cfe6ff"), 4, 0.20, speed)).set_delay(0.14)
 		"collect()":
 			if gems.has(robot_position):
 				var gem: MeshInstance3D = gems[robot_position]

@@ -1,5 +1,9 @@
 extends Control
 
+const IceExpeditionArt = preload("res://scripts/ice_expedition_art.gd")
+const IceTrailAlignment = preload("res://assets/courses/ice_expedition/trail_alignment.gdshader")
+const IceExpeditionScroll = preload("res://scripts/ice_expedition_scroll.gd")
+const IceChapter = preload("res://scripts/ice_chapter.gd")
 const CourseIsland = preload("res://scripts/course_island.gd")
 const CRYSTAL_VIDEO := "res://assets/tutorials/crystal-collection.mp4"
 const ANSWERS := [
@@ -32,16 +36,19 @@ const GUIDE := [
 ]
 const SAVE := "user://progress.cfg"
 const LEVELS := [
-	{"name":"首次出发", "skill":"顺序执行", "task":"沿冰雪栈道走到金色目标格。", "hint":"添加三次「前进」。", "map":["S--G"], "goal":Vector2i(3,0)},
-	{"name":"拐角航线", "skill":"转向", "task":"在转角右转，再走到目标。", "hint":"前进两次，右转，再前进两次。", "map":["S--","..-","..G"], "goal":Vector2i(2,2)},
-	{"name":"紫晶补给", "skill":"收集", "task":"收集沿途的紫晶，再到达目标。", "hint":"走到紫晶格后使用「收集」。", "map":["S-*-G"], "goal":Vector2i(4,0)},
-	{"name":"长桥测试", "skill":"循环", "task":"用循环缩短程序，穿过长桥。", "hint":"循环 6 次，把「前进」放到循环里面。", "map":["S-----G"], "goal":Vector2i(6,0)},
-	{"name":"海湾巡线", "skill":"多段循环", "task":"穿过折线栈道，收集紫晶后抵达目标。", "hint":"前进三格，右转后前进两格，收集紫晶，再左转向东。", "map":["S---...","...-...","...*--G"], "goal":Vector2i(6,2)},
-	{"name":"道路判断", "skill":"条件分支", "task":"在可通行时前进，否则右转。", "hint":"将前进和右转分别放在 if 和 else 下，再把判断放入循环。", "map":["S--","..-","..G"], "goal":Vector2i(2,2)},
-	{"name":"潮汐巡航", "skill":"循环与条件", "task":"穿过栈道，收齐两枚晶体并返回信标。", "hint":"在循环内先判断脚下有无晶体，然后决定前进还是右转。", "map":["S-*---","G....-","---*--"], "goal":Vector2i(0,1)}
+	{"name":"初入冰原", "skill":"顺序执行", "task":"沿冰雪栈道走到金色目标格。", "hint":"添加三次「前进」。", "map":["S--G"], "goal":Vector2i(3,0)},
+	{"name":"紫晶石拱", "skill":"转向", "task":"在转角右转，再走到目标。", "hint":"前进两次，右转，再前进两次。", "map":["S--","..-","..G"], "goal":Vector2i(2,2)},
+	{"name":"森谷寻踪", "skill":"收集", "task":"收集沿途的紫晶，再到达目标。", "hint":"走到紫晶格后使用「收集」。", "map":["S-*-G"], "goal":Vector2i(4,0)},
+	{"name":"赤岩峡谷", "skill":"循环", "task":"用循环缩短程序，穿过长桥。", "hint":"循环 6 次，把「前进」放到循环里面。", "map":["S-----G"], "goal":Vector2i(6,0)},
+	{"name":"林间叠瀑", "skill":"多段循环", "task":"穿过折线栈道，收集紫晶后抵达目标。", "hint":"前进三格，右转后前进两格，收集紫晶，再左转向东。", "map":["S---...","...-...","...*--G"], "goal":Vector2i(6,2)},
+	{"name":"珊瑚潮池", "skill":"条件分支", "task":"在可通行时前进，否则右转。", "hint":"将前进和右转分别放在 if 和 else 下，再把判断放入循环。", "map":["S--","..-","..G"], "goal":Vector2i(2,2)},
+	{"name":"紫晶之巅", "skill":"循环与条件", "task":"穿过栈道，收齐两枚晶体并返回信标。", "hint":"在循环内先判断脚下有无晶体，然后决定前进还是右转。", "map":["S-*---","G....-","---*--"], "goal":Vector2i(0,1)}
 ]
 const COMMANDS := {
 	"前进":"move()", "左转":"left()", "右转":"right()", "收集":"collect()",
+	"跳跃":"jump()", "喂食":"feed()", "拍照":"snap()",
+	"登乘":"board()", "下橇":"disembark()",
+	"驾驶前进":"vehicle_forward(1)", "驾驶左转":"vehicle_left()", "驾驶右转":"vehicle_right()",
 	"循环 3 次":"for i in range(3):", "前方可通行":"if can_move():",
 	"脚下有晶体":"if on_crystal():", "否则":"else:"
 }
@@ -78,6 +85,9 @@ var completed_by_mode: Array[Array] = [[], [], []]
 var course := 0
 var chapter_slide := 0
 var revision := 0
+var best_stars := 1
+var stars_by_level := {}
+
 
 func _ready() -> void:
 	var settings := ConfigFile.new()
@@ -88,6 +98,7 @@ func _ready() -> void:
 			var fallback := completed.keys() if index == 0 and not settings.has_section_key("journey", SAVE_KEYS[1]) else []
 			completed_by_mode[index] = settings.get_value("journey", SAVE_KEYS[index], fallback)
 		course = clampi(settings.get_value("journey", "course", 0), 0, COURSES.size() - 1)
+		stars_by_level = settings.get_value("journey", "stars", {})
 	show_landing()
 
 func show_landing() -> void:
@@ -175,7 +186,7 @@ func base(section: String) -> HBoxContainer:
 
 func progress_text() -> String:
 	var wins := completed_by_mode[course].size()
-	return "总关卡 %d/%d   能量 %d/%d" % [wins, LEVELS.size(), wins * 3, LEVELS.size() * 3]
+	return "总关卡 %d/%d   能量 %d/%d" % [wins, LEVELS.size() + IceChapter.LEVEL_COUNT - 1, wins * 3, (LEVELS.size() + IceChapter.LEVEL_COUNT - 1) * 3]
 
 func switch_course(index: int) -> void:
 	if is_instance_valid(editor):
@@ -216,6 +227,10 @@ func shift_chapters(delta: int) -> void:
 	chapter_slide = clampi(chapter_slide + delta, 0, LEVELS.size() - 4)
 	show_map()
 
+const ISLAND_ACCENTS := [
+	Color("#91d5ff"), Color("#dab0ff"), Color("#a7e3b9"), Color("#ffc08e"),
+	Color("#9ce6bd"), Color("#7fe6e2"), Color("#d0b2ff")
+]
 func show_map() -> void:
 	if is_instance_valid(editor):
 		remember()
@@ -239,36 +254,63 @@ func show_map() -> void:
 	map_button(navigation, "知识库", open_guide, Color("#333956"))
 	map_button(navigation, "我的成就", open_achievements, Color("#333956"))
 	map_button(navigation, "首页", show_landing, Color("#333956"))
-	var metrics := row(root_box)
-	metrics.alignment = BoxContainer.ALIGNMENT_END
-	var badge := panel(metrics, Color("#e4eeff"), 10)
-	progress_label = label(badge, progress_text(), 16)
+	var intro := row(root_box)
+	var heading := column(intro, 4)
+	expand(heading)
+	var title := label(heading, "浮岛航线", 44, Color.WHITE)
+	title.add_theme_color_override("font_shadow_color", Color("#263f73"))
+	title.add_theme_constant_override("shadow_offset_y", 3)
+	label(heading, "穿过七座浮岛，解锁新的编程本领。", 17, Color("#1d365e"))
+	var badge := panel(intro, Color("#182743"), 12)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	progress_label = label(badge, progress_text(), 16, Color("#e4eeff"))
 	var space_above := Control.new()
 	space_above.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_box.add_child(space_above)
 	var strip := row(root_box)
-	var previous := map_button(strip, "❮", shift_chapters.bind(-1), Color("#23273f"))
+	strip.add_theme_constant_override("separation", 14)
+	var previous := map_button(strip, ("‹" if OS.has_feature("web") else "❮"), shift_chapters.bind(-1), Color("#23273f"))
 	previous.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	previous.disabled = chapter_slide == 0
 	var course_wins := completed_by_mode[course]
 	for index in range(chapter_slide, mini(chapter_slide + 4, LEVELS.size())):
 		var level: Dictionary = LEVELS[index]
-		var stack := column(strip, 6)
-		expand(stack)
 		var accessible := index == 0 or course_wins.has(index - 1) or course_wins.has(index)
+		var is_next := accessible and not course_wins.has(index)
+		var hue: Color = Color("#ffce83") if is_next else ISLAND_ACCENTS[index]
+		var island_button := button(strip, "", show_ice_chapter if index == 0 else open_level.bind(index))
+		expand(island_button)
+		island_button.disabled = not accessible
+		island_button.tooltip_text = level.name if accessible else "完成上一座浮岛后解锁"
+		var transparent := StyleBoxEmpty.new()
+		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+			island_button.add_theme_stylebox_override(state, transparent)
+		var stack := VBoxContainer.new()
+		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		island_button.add_child(stack)
+		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
+		stack.add_theme_constant_override("separation", 5)
+		island_button.custom_minimum_size.y = 356
+		var station := label(stack, "第 %02d 站" % (index + 1), 14, hue)
 		var island := CourseIsland.new()
 		island.variant_index = index
 		island.locked = not accessible
-		island.custom_minimum_size.y = 185
+		island.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		island.custom_minimum_size.y = 215
 		stack.add_child(island)
-		var entry := map_button(stack, level.skill, open_level.bind(index), Color("#2668e9"))
-		entry.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		entry.disabled = not accessible
-		var chapter_name := label(stack, "%d、%s" % [index + 1, level.name], 22, Color.WHITE)
-		chapter_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		chapter_name.add_theme_color_override("font_outline_color", Color("#2048a6"))
-		chapter_name.add_theme_constant_override("outline_size", 6)
-	var following := map_button(strip, "❯", shift_chapters.bind(1), Color("#23273f"))
+		var title_label := label(stack, level.name, 25, Color.WHITE)
+		var skill := label(stack, level.skill, 15, Color("#e8f2ff"))
+		var status := "已探索" if course_wins.has(index) else ("进入岛屿" if accessible else "待解锁")
+		var status_label := label(stack, status, 14, hue)
+		for caption in [station, title_label, skill, status_label]:
+			caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			caption.add_theme_color_override("font_outline_color", Color("#213655"))
+			caption.add_theme_constant_override("outline_size", 5)
+		if accessible:
+			island_button.focus_entered.connect(func(): title_label.modulate = Color("#ffce83"))
+			island_button.focus_exited.connect(func(): title_label.modulate = Color.WHITE)
+	var following := map_button(strip, ("›" if OS.has_feature("web") else "❯"), shift_chapters.bind(1), Color("#23273f"))
 	following.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	following.disabled = chapter_slide == LEVELS.size() - 4
 	var space_below := Control.new()
@@ -279,14 +321,155 @@ func show_map() -> void:
 	var start_space := Control.new()
 	expand(start_space)
 	footer.add_child(start_space)
-	map_button(footer, "点击前往 AI 章节", show_ai_course, Color("#398ccf"))
+	map_button(footer, "AI 实验室", show_ai_course, Color("#398ccf"))
 	var end_space := Control.new()
 	expand(end_space)
 	footer.add_child(end_space)
-	var start := 0
-	while start + 1 < LEVELS.size() and course_wins.has(start):
+	var start := 1
+	while start < LEVELS.size() - 1 and course_wins.has(start):
 		start += 1
-	map_button(footer, "开始学习" if course_wins.is_empty() else "继续学习", open_level.bind(start), Color("#d28235"))
+	var resume := open_level.bind(start) if ice_completed(1, IceChapter.LEVEL_COUNT) == IceChapter.LEVEL_COUNT else show_ice_chapter
+	map_button(footer, "开始学习" if course_wins.is_empty() else "继续学习", resume, Color("#a15719"))
+
+func ice_completed(first: int, count: int) -> int:
+	var wins := 0
+	for number in range(first, first + count):
+		wins += int(completed_by_mode[course].has(IceChapter.level_id(number)))
+	return wins
+
+func next_ice_level() -> int:
+	for number in range(1, IceChapter.LEVEL_COUNT + 1):
+		if not completed_by_mode[course].has(IceChapter.level_id(number)):
+			return number
+	return IceChapter.LEVEL_COUNT
+
+func show_ice_chapter() -> void:
+	if is_instance_valid(editor):
+		remember()
+	var top := base("初入冰原")
+	get_child(0).color = Color("#152743")
+	for child in top.get_children():
+		child.hide()
+	map_button(top, "‹ 浮岛航线", show_map, Color("#253b5e"))
+	expand(label(top, "初入冰原", 29, Color.WHITE))
+	var wins := ice_completed(1, IceChapter.LEVEL_COUNT)
+	label(top, "本章关卡 %d / 40    能量 %d / 120" % [wins, wins * 3], 16, Color("#ffce83"))
+
+	var scroll := IceExpeditionScroll.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_box.add_child(scroll)
+	var strip := HBoxContainer.new()
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_theme_constant_override("separation", 0)
+	scroll.add_child(strip)
+	var tiles: Array[TextureRect] = []
+	var first_unfinished := next_ice_level()
+	for index in IceChapter.LEVEL_COUNT:
+		var number := index + 1
+		var art := TextureRect.new()
+		art.name = "Expedition%02d" % number
+		art.stretch_mode = TextureRect.STRETCH_SCALE
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip.add_child(art)
+		tiles.append(art)
+		var id := IceChapter.level_id(number)
+		var done := completed_by_mode[course].has(id)
+		var available := done or number <= first_unfinished
+		var caption := "%02d  %s%s" % [number, IceChapter.location_name(number), " ✓" if done else ""]
+		var color := Color("#17655c") if done else (Color("#a65b23") if available else Color("#263f66de"))
+		var pin := map_button(art, caption, open_level.bind(id), color)
+		pin.add_theme_font_size_override("font_size", 20)
+		pin.custom_minimum_size.y = 42
+		pin.disabled = not available
+		pin.add_theme_color_override("font_disabled_color", Color("#e2efff"))
+		pin.add_theme_stylebox_override("disabled", style(color, 17, 12))
+		pin.tooltip_text = caption if available else "完成上一关后解锁"
+		pin.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		var half_width := pin.get_combined_minimum_size().x * 0.5
+		pin.offset_left = -half_width
+		pin.offset_right = half_width
+		pin.offset_top = -67
+		pin.offset_bottom = -25
+	var resize_tiles := func():
+		for art in tiles:
+			art.custom_minimum_size = Vector2(maxf(scroll.size.x, scroll.size.y * 16.0 / 9.0), scroll.size.y)
+	scroll.resized.connect(resize_tiles)
+
+	var footer := row(root_box)
+	var page_step := func(direction: int):
+		var width := tiles[0].custom_minimum_size.x
+		if width > 0.0:
+			var current := roundi(scroll.scroll_horizontal / width)
+			scroll.glide_to((current + direction) * roundi(width))
+	scroll.drag_finished.connect(page_step.bind(0))
+	scroll.scroll_ended.connect(page_step.bind(0))
+	var previous := map_button(footer, "‹ 上一关", page_step.bind(-1), Color("#253b5e"))
+	var indicator := label(footer, "", 16, Color("#d5e6ff"))
+	indicator.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	expand(indicator)
+	var following := map_button(footer, "下一关 ›", page_step.bind(1), Color("#253b5e"))
+	var visible_index := [-1]
+	var update_controls := func(_value: float):
+		var width := tiles[0].custom_minimum_size.x
+		if width <= 0.0:
+			return
+		var index := clampi(floori((scroll.scroll_horizontal + scroll.size.x * 0.5) / width), 0, tiles.size() - 1)
+		if visible_index[0] != index:
+			visible_index[0] = index
+			for tile_index in tiles.size():
+				var tile := tiles[tile_index]
+				if absi(tile_index - index) > 1:
+					tile.texture = null
+				elif tile.texture == null:
+					var path := "res://assets/courses/ice_expedition/level-%02d.jpg" % (tile_index + 1)
+					if ResourceLoader.exists(path):
+						tile.texture = load(path)
+						var aligned := ShaderMaterial.new()
+						aligned.shader = IceTrailAlignment
+						var seam: Vector4 = IceExpeditionArt.TRAIL_EDGES[tile_index]
+						aligned.set_shader_parameter("entry", Vector2(seam.x, seam.y))
+						aligned.set_shader_parameter("exit", Vector2(seam.z, seam.w))
+						tile.material = aligned
+		indicator.text = "%02d / %02d   %s  ·  左右拖动地图" % [
+			index + 1, IceChapter.LEVEL_COUNT, IceChapter.location_name(index + 1)]
+		previous.disabled = scroll.scroll_horizontal == 0
+		following.disabled = scroll.scroll_horizontal >= scroll.get_h_scroll_bar().max_value - scroll.get_h_scroll_bar().page - 1.0
+	scroll.get_h_scroll_bar().value_changed.connect(update_controls)
+	map_button(footer, "继续学习", open_level.bind(IceChapter.level_id(first_unfinished)), Color("#a65b23"))
+	await get_tree().process_frame
+	if not is_instance_valid(scroll):
+		return
+	resize_tiles.call()
+	await get_tree().process_frame
+	if is_instance_valid(scroll):
+		scroll.scroll_horizontal = (first_unfinished - 1) * roundi(tiles[0].custom_minimum_size.x)
+		update_controls.call(0.0)
+
+func show_ice_levels(section: int, first: int) -> void:
+	var dialog := learning_dialog(IceChapter.SECTIONS[section], Vector2i(620, 300))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	dialog.add_child(grid)
+	var first_unfinished := next_ice_level()
+	for ordinal in IceChapter.COUNTS[section]:
+		var number: int = first + ordinal
+		var id := IceChapter.level_id(number)
+		var won := completed_by_mode[course].has(id)
+		var choice := map_button(grid, "%02d  %s%s" % [number, IceChapter.location_name(number), " ✓" if won else ""], func():
+			dialog.queue_free()
+			open_level(id)
+		, Color("#245c63") if won else Color("#344e7a"))
+		expand(choice)
+		choice.disabled = not won and number > first_unfinished
+	dialog.popup_centered()
+
+func level_data(index: int) -> Dictionary:
+	return IceChapter.build(IceChapter.level_number(index)) if index >= IceChapter.FIRST_NEW_ID else LEVELS[index]
 
 func show_ai_course() -> void:
 	var top := base("AI 章节")
@@ -418,9 +601,10 @@ func open_achievements() -> void:
 		var overview := column(modes)
 		overview.name = COURSES[index]
 		var wins := completed_by_mode[index].size()
-		var unlocked := int(wins >= 1) + int(wins >= 3) + int(wins >= LEVELS.size())
+		var total_levels := LEVELS.size() + IceChapter.LEVEL_COUNT - 1
+		var unlocked := int(wins >= 1) + int(wins >= 3) + int(wins >= total_levels)
 		label(overview, "达成成就  %d / 3" % unlocked, 18, Color.WHITE)
-		for achievement in [["初次航行", 1], ["稳定巡航", 3], ["航线全通", LEVELS.size()]]:
+		for achievement in [["初次航行", 1], ["稳定巡航", 3], ["航线全通", total_levels]]:
 			label(overview, "%s   %s   %d/%d" % [
 				"已达成" if wins >= achievement[1] else "进行中", achievement[0],
 				mini(wins, achievement[1]), achievement[1]], 16, Color.WHITE)
@@ -430,18 +614,25 @@ func open_level(index: int) -> void:
 	if is_instance_valid(editor):
 		remember()
 	level_index = index
-	var level: Dictionary = LEVELS[index]
+	var level := level_data(index)
+	var chapter_number := IceChapter.level_number(index)
 	var top := base(COURSES[course] + "训练区")
 	get_child(0).color = Color("#1a1c30")
 	var brand := top.get_child(0) as Label
 	brand.add_theme_color_override("font_color", Color.WHITE)
 	progress_label.add_theme_color_override("font_color", Color("#d4def7"))
 	button(top, "知识库", open_guide)
-	button(top, "返回地图", show_map)
+	if chapter_number > 0:
+		var section := IceChapter.section_for(chapter_number)
+		button(top, "关卡 %d/%d" % [chapter_number - section.y + 1, IceChapter.COUNTS[section.x]],
+			show_ice_levels.bind(section.x, section.y))
+		button(top, "返回章节", show_ice_chapter)
+	else:
+		button(top, "返回地图", show_map)
 	var header := row(root_box)
 	var briefing := column(header, 3)
 	expand(briefing)
-	label(briefing, "%02d  %s" % [index + 1, level.name], 28, Color.WHITE)
+	label(briefing, "%02d  %s" % [chapter_number if chapter_number > 0 else index + 1, IceChapter.location_name(chapter_number) if chapter_number > 0 else level.name], 28, Color.WHITE)
 	label(briefing, level.task, 17, Color("#c8d3ed"))
 	var layout := row(root_box)
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -486,9 +677,18 @@ func open_level(index: int) -> void:
 	for multiplier in [1, 2, 4]:
 		playback_speed.add_item("%d×" % multiplier, multiplier)
 	board_actions.add_child(playback_speed)
-	next_button = button(board_actions, "下一关", open_level.bind(index + 1) if index + 1 < LEVELS.size() else show_map, true)
-	if index + 1 == LEVELS.size():
-		next_button.text = "返回地图"
+	var next_action := show_map
+	var next_caption := "返回地图"
+	if chapter_number > 0:
+		next_action = show_ice_chapter
+		next_caption = "返回章节"
+		if chapter_number < IceChapter.LEVEL_COUNT:
+			next_action = open_level.bind(IceChapter.level_id(chapter_number + 1))
+			next_caption = "下一关"
+	elif index + 1 < LEVELS.size():
+		next_action = open_level.bind(index + 1)
+		next_caption = "下一关"
+	next_button = button(board_actions, next_caption, next_action, true)
 	next_button.visible = false
 	var right_panel := panel(layout, Color("#f8f9fc"), 0)
 	expand(right_panel)
@@ -506,22 +706,38 @@ func open_level(index: int) -> void:
 	var tool_header := label(tools_pane, "Coder", 17, Color("#3e538a"))
 	var commands := column(tools_pane, 7)
 	var controls := column(tools_pane, 7)
+	var science := column(tools_pane, 7)
 	controls.hide()
+	science.hide()
 	map_button(rail, "Coder", func():
 		commands.show()
 		controls.hide()
+		science.hide()
 		tool_header.text = "Coder"
 	, Color("#4b61db"))
+	map_button(rail, "科考", func():
+		science.show()
+		commands.hide()
+		controls.hide()
+		tool_header.text = "科考装备"
+	, Color("#2f9e8f"))
 	map_button(rail, "控制", func():
 		controls.show()
 		commands.hide()
+		science.hide()
 		tool_header.text = "控制"
 	, Color("#6679b9"))
 	for command: String in COMMANDS:
 		var action := command
-		var pane := controls if command in ["循环 3 次", "前方可通行", "脚下有晶体", "否则"] else commands
-		var caption := "Coder   前进 ▾   1 步" if command == "前进" else ("循环" if command == "循环 3 次" else command)
-		var tile := map_button(pane, caption, add_block.bind(action), Color("#4d63e3"))
+		var pane := commands
+		if command in ["循环 3 次", "前方可通行", "脚下有晶体", "否则"]:
+			pane = controls
+		elif command in ["跳跃", "喂食", "拍照", "登乘", "下橇",
+				"驾驶前进", "驾驶左转", "驾驶右转"]:
+			pane = science
+		var caption := ("Coder   前进 ▼   1 步" if OS.has_feature("web") else "Coder   前进 ▾   1 步") if command == "前进" else ("循环" if command == "循环 3 次" else command)
+		var flood := Color("#2f9e8f") if pane == science else Color("#4d63e3")
+		var tile := map_button(pane, caption, add_block.bind(action), flood)
 		tile.set_drag_forwarding(func(_position: Vector2):
 			if block_list.locked:
 				return null
@@ -555,9 +771,9 @@ func open_level(index: int) -> void:
 	canvas.add_child(block_list)
 	var workspace_tools := row(canvas)
 	workspace_tools.alignment = BoxContainer.ALIGNMENT_END
-	undo_button = button(workspace_tools, "↶", restore_blocks.bind(-1))
+	undo_button = button(workspace_tools, ("撤销" if OS.has_feature("web") else "↶"), restore_blocks.bind(-1))
 	undo_button.tooltip_text = "撤销"
-	redo_button = button(workspace_tools, "↷", restore_blocks.bind(1))
+	redo_button = button(workspace_tools, ("重做" if OS.has_feature("web") else "↷"), restore_blocks.bind(1))
 	redo_button.tooltip_text = "重做"
 	button(workspace_tools, "⊕", zoom_blocks.bind(2)).tooltip_text = "放大"
 	button(workspace_tools, "⊖", zoom_blocks.bind(-2)).tooltip_text = "缩小"
@@ -585,11 +801,11 @@ func open_level(index: int) -> void:
 	editor.add_theme_font_size_override("font_size", code_font_size)
 	var code_tools := row(python)
 	code_tools.alignment = BoxContainer.ALIGNMENT_END
-	button(code_tools, "↶", func():
+	button(code_tools, ("撤销" if OS.has_feature("web") else "↶"), func():
 		if editor.editable:
 			editor.undo()
 	).tooltip_text = "撤销"
-	button(code_tools, "↷", func():
+	button(code_tools, ("重做" if OS.has_feature("web") else "↷"), func():
 		if editor.editable:
 			editor.redo()
 	).tooltip_text = "重做"
@@ -601,13 +817,17 @@ func open_level(index: int) -> void:
 	label(library, "Coder   ·   指令与例子", 15, Color("#9dbcf8"))
 	var snippets := row(library)
 	var examples := MenuButton.new()
-	examples.text = "语法例子 ▾"
+	examples.text = "语法例子 ▼" if OS.has_feature("web") else "语法例子 ▾"
 	for example in ["整数变量", "for 循环", "if / else 分支"]:
 		examples.get_popup().add_item(example)
 	examples.get_popup().id_pressed.connect(func(id: int): insert_snippet(language_example(id)))
 	snippets.add_child(examples)
+	# C++ 模式不支持科考装备指令，只列出通用指令
 	var robot_commands: Array[String] = ["coder.forward(1)", "left()", "right()", "collect()"]
 	var names: Array[String] = ["前进 1 步", "左转", "右转", "收集"]
+	if course != 2:
+		robot_commands.append_array(["jump()", "feed()", "snap()", "board()", "disembark()", "vehicle_forward(1)"])
+		names.append_array(["跳跃", "喂食", "拍照", "登乘雪橇", "下橇", "驾驶前进"])
 	for command_index in robot_commands.size():
 		var command := robot_commands[command_index] + (";" if course == 2 else "")
 		var tile := map_button(snippets, names[command_index], insert_snippet.bind(command), Color("#405d9c"))
@@ -692,7 +912,14 @@ func show_run_status(message: String) -> void:
 		terminal.text = "\n".join(execution_log) + "\n" + message
 
 func log_step(step: String, step_number: int) -> void:
-	var description: String = {"move()":"前进 1 步", "left()":"左转", "right()":"右转", "collect()":"收集晶体"}[step]
+	var labels := {
+		"move()": "前进 1 步", "left()": "左转", "right()": "右转", "collect()": "收集晶体",
+		"jump()": "跳跃越过裂缝", "feed()": "喂食企鹅", "snap()": "拍照记录",
+		"board()": "登乘雪橇", "disembark()": "下橇",
+		"vehicle_forward()": "驾驶雪橇前进", "vehicle_left()": "雪橇左转",
+		"vehicle_right()": "雪橇右转",
+	}
+	var description: String = labels.get(step, step)
 	if execution_log.size() == 3:
 		execution_log.remove_at(0)
 	execution_log.append("%02d  %s" % [step_number, description])
@@ -839,7 +1066,7 @@ func reset_board() -> void:
 		board.queue_free()
 	board = Board.new()
 	viewport.add_child(board)
-	board.build(LEVELS[level_index], level_index)
+	board.build(level_data(level_index), 0 if IceChapter.level_number(level_index) > 0 else level_index)
 
 func update_metrics(collected: int, code_lines: int, moves: int, total_gems: int) -> void:
 	run_metrics.text = "道具 %d/%d   代码 %d   步数 %d" % [collected, total_gems, code_lines, moves]
@@ -887,7 +1114,9 @@ func run_program() -> void:
 			set_execution_locked(false)
 			return
 		source = translated.source
-	program.run(source, board.tiles, board.gems)
+	var level_entry := level_data(level_index)
+	program.run(source, board.tiles, board.gems, board.animals, board.vehicle_cell,
+		{"start": board.start_cell, "vehicle_tiles": board.vehicle_tiles})
 	var total_gems: int = board.gems.size()
 	var moves := 0
 	update_metrics(0, program.rows.size(), moves, total_gems)
@@ -911,7 +1140,11 @@ func run_program() -> void:
 	var failure: String = program.error
 	if failure.is_empty() and not program.gems.is_empty():
 		failure = "未完成收集任务哦~"
-	if failure.is_empty() and program.position != LEVELS[level_index].goal:
+	if failure.is_empty() and program.fed < int(level_entry.get("feed_target", 0)):
+		failure = "还有企鹅没喂饱哦~"
+	if failure.is_empty() and program.photographed < int(level_entry.get("snap_target", 0)):
+		failure = "还有科考照片没拍哦~"
+	if failure.is_empty() and program.position != level_entry.goal:
 		failure = "还没有到达目标哦~"
 	if not failure.is_empty():
 		show_run_status(failure)
@@ -938,15 +1171,27 @@ func show_result(success: bool, detail: String, collected: int, total_gems: int,
 	var result := RunResult.new()
 	result.name = "SuccessOverlay" if success else "FailureOverlay"
 	add_child(result)
-	var code_target: int = [2, 4, 5, 3, 7, 6, 8][level_index]
-	var step_target: int = [3, 4, 4, 6, 8, 4, 13][level_index]
+	var level := level_data(level_index)
+	var custom := level_index >= IceChapter.FIRST_NEW_ID
+	var code_target: int = level.code if custom else [2, 4, 5, 3, 7, 6, 8][level_index]
+	var step_target: int = level.steps if custom else [3, 4, 4, 6, 8, 4, 13][level_index]
 	var code_count := code_lines + int(course == 0)
+	# 三星评价（对齐官方规则）：
+	#   1 星 完成任务；2 星 代码行数达标；3 星 步数也达标
+	var stars := 1
+	if code_count <= code_target:
+		stars += 1
+	if moves <= step_target:
+		stars += 1
+	if success:
+		best_stars = maxi(best_stars, stars)
+		stars_by_level[level_index] = best_stars
 	var metrics: Array[String] = [
 		"道具 %d/%d" % [collected, total_gems],
 		"代码 %d/%d" % [code_count, code_target],
 		"步数 %d/%d" % [moves, step_target]
 	]
-	result.show_result(success, detail, metrics, LEVELS[level_index].skill, next_button.text)
+	result.show_result(success, detail, metrics, level.skill, next_button.text, stars if success else 0)
 	result.edit_requested.connect(func():
 		remove_child(result)
 		result.queue_free()
@@ -957,12 +1202,15 @@ func show_result(success: bool, detail: String, collected: int, total_gems: int,
 	)
 	result.next_requested.connect(func(): next_button.pressed.emit())
 	result.guide_requested.connect(open_guide)
-	result.answer_requested.connect(func(): show_result_help("参考答案", ANSWERS[level_index]))
+	result.answer_requested.connect(func(): show_result_help("参考答案", level.answer if custom else ANSWERS[level_index]))
 	result.video_requested.connect(open_result_video)
 
 func open_result_video() -> void:
 	if level_index != 2:
 		show_result_help("教学视频", "这个本地关卡暂无教学视频。可通过知识库查看操作说明。")
+		return
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.open('crystal-collection.mp4', '_blank', 'noopener')", true)
 		return
 	if OS.shell_open(ProjectSettings.globalize_path(CRYSTAL_VIDEO)) != OK:
 		show_result_help("教学视频", "无法打开本地演示视频。")
@@ -980,4 +1228,5 @@ func save_progress() -> bool:
 	for index in SAVE_KEYS.size():
 		settings.set_value("journey", SAVE_KEYS[index], completed_by_mode[index])
 	settings.set_value("journey", "course", course)
+	settings.set_value("journey", "stars", stars_by_level)
 	return settings.save(SAVE) == OK
