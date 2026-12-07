@@ -38,7 +38,7 @@ func _draw() -> void:
 				"左转" if captions[index].contains("左转") else "右转")
 			draw_block(bounds, "Coder", fill, index == selected)
 			draw_chip(Rect2(bounds.position + Vector2(61, 7) * zoom, Vector2(62, 26) * zoom),
-				direction + " ▾", fill.darkened(0.12))
+				direction + (" ▼" if OS.has_feature("web") else " ▾"), fill.darkened(0.12))
 			if direction == "前进":
 				var amount := captions[index].get_slice("前进 ", 1).get_slice(" ", 0)
 				draw_chip(Rect2(bounds.position + Vector2(133, 7) * zoom, Vector2(33, 26) * zoom),

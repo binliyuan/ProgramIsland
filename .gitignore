@@ -4,6 +4,12 @@
 # Local screenshots and gameplay recordings
 /reference-screenshots/
 
+# Design source files (Figma exports, concept art) — not used at runtime
+/design/
+
+# Editor/agent tooling state
+/.codex/
+
 # Android build outputs
 *.apk
 *.apk.idsig
