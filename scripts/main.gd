@@ -32,7 +32,12 @@ const GUIDE := [
 	["基础操作", "通关判定", "收集关卡所需的全部晶体，再将机器人移动到金色信标。重置场景可以重新尝试。"],
 	["程序结构", "顺序执行", "从上到下执行指令。先移动，再转向和再次移动，顺序会改变结果。"],
 	["程序结构", "循环", "把需要重复的动作放在循环体里。循环次数表示执行循环体的次数。"],
-	["程序结构", "条件分支", "条件为真时运行对应分支。可用「前方可通行」判断道路，或用「脚下有晶体」决定是否收集。"]
+	["程序结构", "条件分支", "条件为真时运行对应分支。可用「前方可通行」判断道路，或用「脚下有晶体」决定是否收集。"],
+	["路径规划", "环线路径", "绕一圈回到原处的路线叫环线。方形环线可以写成「重复 4 次：前进 N 步，右转」。"],
+	["路径规划", "折线路径", "左右交替转向会走出之字形。把「前进、右转、前进、左转」放进循环，就能一路折线推进。"],
+	["路径规划", "U型路径", "走出去、横跨、再折返回来，构成 U 形。U 型两岸步数常常相同，注意观察对称结构。"],
+	["科考装备", "载具规则", "登乘雪橇后用驾驶积木移动。载人时被动移动不计步，但主动转向仍然计步。"],
+	["科考装备", "五米原则", "南极科考规定与企鹅栖息地保持五米距离。栖息地及周围八格都不能落脚，需要绕行。"]
 ]
 const SAVE := "user://progress.cfg"
 const LEVELS := [
@@ -87,6 +92,7 @@ var chapter_slide := 0
 var revision := 0
 var best_stars := 1
 var stars_by_level := {}
+var chapter := 0
 
 
 func _ready() -> void:
@@ -186,7 +192,10 @@ func base(section: String) -> HBoxContainer:
 
 func progress_text() -> String:
 	var wins := completed_by_mode[course].size()
-	return "总关卡 %d/%d   能量 %d/%d" % [wins, LEVELS.size() + IceChapter.LEVEL_COUNT - 1, wins * 3, (LEVELS.size() + IceChapter.LEVEL_COUNT - 1) * 3]
+	var total := LEVELS.size() - 1
+	for index in IceChapter.CHAPTER_COUNT:
+		total += IceChapter.chapter_level_count(index)
+	return "总关卡 %d/%d   能量 %d/%d" % [wins, total, wins * 3, total * 3]
 
 func switch_course(index: int) -> void:
 	if is_instance_valid(editor):
@@ -328,32 +337,61 @@ func show_map() -> void:
 	var start := 1
 	while start < LEVELS.size() - 1 and course_wins.has(start):
 		start += 1
-	var resume := open_level.bind(start) if ice_completed(1, IceChapter.LEVEL_COUNT) == IceChapter.LEVEL_COUNT else show_ice_chapter
+	var resume := open_chapter.bind(chapter) if first_chapter_done() else open_chapter.bind(0)
 	map_button(footer, "开始学习" if course_wins.is_empty() else "继续学习", resume, Color("#a15719"))
 
-func ice_completed(first: int, count: int) -> int:
+func chapter_completed(chapter_index: int) -> int:
 	var wins := 0
-	for number in range(first, first + count):
-		wins += int(completed_by_mode[course].has(IceChapter.level_id(number)))
+	var count := IceChapter.chapter_level_count(chapter_index)
+	for number in range(1, count + 1):
+		wins += int(completed_by_mode[course].has(IceChapter.level_id(number, chapter_index)))
 	return wins
 
-func next_ice_level() -> int:
-	for number in range(1, IceChapter.LEVEL_COUNT + 1):
-		if not completed_by_mode[course].has(IceChapter.level_id(number)):
+func next_chapter_level(chapter_index: int) -> int:
+	var count := IceChapter.chapter_level_count(chapter_index)
+	for number in range(1, count + 1):
+		if not completed_by_mode[course].has(IceChapter.level_id(number, chapter_index)):
 			return number
-	return IceChapter.LEVEL_COUNT
+	return count
+
+## 第一章是否全部通过（用于解锁第二章）
+func first_chapter_done() -> bool:
+	return chapter_completed(0) == IceChapter.chapter_level_count(0)
+
+func chapter_unlocked(chapter_index: int) -> bool:
+	return chapter_index == 0 or first_chapter_done()
+
+func open_chapter(chapter_index: int) -> void:
+	chapter = clampi(chapter_index, 0, IceChapter.CHAPTER_COUNT - 1)
+	show_ice_chapter()
 
 func show_ice_chapter() -> void:
 	if is_instance_valid(editor):
 		remember()
-	var top := base("初入冰原")
+	var title := IceChapter.chapter_title(chapter)
+	var top := base(title)
 	get_child(0).color = Color("#152743")
 	for child in top.get_children():
 		child.hide()
 	map_button(top, "‹ 浮岛航线", show_map, Color("#253b5e"))
-	expand(label(top, "初入冰原", 29, Color.WHITE))
-	var wins := ice_completed(1, IceChapter.LEVEL_COUNT)
-	label(top, "本章关卡 %d / 40    能量 %d / 120" % [wins, wins * 3], 16, Color("#ffce83"))
+	var heading := column(top, 2)
+	expand(heading)
+	label(heading, title, 29, Color.WHITE)
+	label(heading, IceChapter.chapter_subtitle(chapter), 14, Color("#9fc0e8"))
+	# 章节切换标签
+	var tabs := row(top)
+	tabs.add_theme_constant_override("separation", 8)
+	for index in IceChapter.CHAPTER_COUNT:
+		var unlocked := chapter_unlocked(index)
+		var active := index == chapter
+		var fill := Color("#3f74d8") if active else Color("#24375c")
+		var tab := map_button(tabs, "%s 第%d章" % ["●" if active else "○", index + 1], open_chapter.bind(index), fill)
+		tab.disabled = not unlocked
+		tab.tooltip_text = "" if unlocked else "完成第一章后解锁"
+	var count := IceChapter.chapter_level_count(chapter)
+	var wins := chapter_completed(chapter)
+	var badge := label(top, "本章 %d / %d    能量 %d / %d" % [wins, count, wins * 3, count * 3], 16, Color("#ffce83"))
+	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 	var scroll := IceExpeditionScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -365,8 +403,9 @@ func show_ice_chapter() -> void:
 	strip.add_theme_constant_override("separation", 0)
 	scroll.add_child(strip)
 	var tiles: Array[TextureRect] = []
-	var first_unfinished := next_ice_level()
-	for index in IceChapter.LEVEL_COUNT:
+	var first_unfinished := next_chapter_level(chapter)
+	var chapter_count := IceChapter.chapter_level_count(chapter)
+	for index in chapter_count:
 		var number := index + 1
 		var art := TextureRect.new()
 		art.name = "Expedition%02d" % number
@@ -375,7 +414,7 @@ func show_ice_chapter() -> void:
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		strip.add_child(art)
 		tiles.append(art)
-		var id := IceChapter.level_id(number)
+		var id := IceChapter.level_id(number, chapter)
 		var done := completed_by_mode[course].has(id)
 		var available := done or number <= first_unfinished
 		var caption := "%02d  %s%s" % [number, IceChapter.location_name(number), " ✓" if done else ""]
@@ -434,11 +473,13 @@ func show_ice_chapter() -> void:
 						aligned.set_shader_parameter("exit", Vector2(seam.z, seam.w))
 						tile.material = aligned
 		indicator.text = "%02d / %02d   %s  ·  左右拖动地图" % [
-			index + 1, IceChapter.LEVEL_COUNT, IceChapter.location_name(index + 1)]
+			index + 1, IceChapter.chapter_level_count(chapter),
+			IceChapter.location_name_id(IceChapter.level_id(index + 1, chapter))]
 		previous.disabled = scroll.scroll_horizontal == 0
 		following.disabled = scroll.scroll_horizontal >= scroll.get_h_scroll_bar().max_value - scroll.get_h_scroll_bar().page - 1.0
 	scroll.get_h_scroll_bar().value_changed.connect(update_controls)
-	map_button(footer, "继续学习", open_level.bind(IceChapter.level_id(first_unfinished)), Color("#a65b23"))
+	map_button(footer, "继续学习",
+		open_level.bind(IceChapter.level_id(first_unfinished, chapter)), Color("#a65b23"))
 	await get_tree().process_frame
 	if not is_instance_valid(scroll):
 		return
@@ -449,18 +490,21 @@ func show_ice_chapter() -> void:
 		update_controls.call(0.0)
 
 func show_ice_levels(section: int, first: int) -> void:
-	var dialog := learning_dialog(IceChapter.SECTIONS[section], Vector2i(620, 300))
+	var sections: Array = IceChapter.chapter_sections(chapter)
+	var counts: Array = IceChapter.chapter_counts(chapter)
+	var dialog := learning_dialog(sections[section], Vector2i(620, 300))
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	dialog.add_child(grid)
-	var first_unfinished := next_ice_level()
-	for ordinal in IceChapter.COUNTS[section]:
+	var first_unfinished := next_chapter_level(chapter)
+	for ordinal in counts[section]:
 		var number: int = first + ordinal
-		var id := IceChapter.level_id(number)
+		var id := IceChapter.level_id(number, chapter)
 		var won := completed_by_mode[course].has(id)
-		var choice := map_button(grid, "%02d  %s%s" % [number, IceChapter.location_name(number), " ✓" if won else ""], func():
+		var choice := map_button(grid, "%02d  %s%s" % [number,
+			IceChapter.location_name_id(id), " ✓" if won else ""], func():
 			dialog.queue_free()
 			open_level(id)
 		, Color("#245c63") if won else Color("#344e7a"))
@@ -469,7 +513,11 @@ func show_ice_levels(section: int, first: int) -> void:
 	dialog.popup_centered()
 
 func level_data(index: int) -> Dictionary:
-	return IceChapter.build(IceChapter.level_number(index)) if index >= IceChapter.FIRST_NEW_ID else LEVELS[index]
+	if index >= IceChapter.CRISIS_BASE_ID:
+		return IceChapter.build_id(index)
+	if index >= IceChapter.FIRST_NEW_ID:
+		return IceChapter.build_id(index)
+	return LEVELS[index]
 
 func show_ai_course() -> void:
 	var top := base("AI 章节")
@@ -545,7 +593,7 @@ func open_guide() -> void:
 	language.select(course)
 	selectors.add_child(language)
 	var category := OptionButton.new()
-	for title in ["全部", "基础操作", "程序结构"]:
+	for title in ["全部", "基础操作", "程序结构", "路径规划", "科考装备"]:
 		category.add_item(title)
 	selectors.add_child(category)
 	var layout := row(body)
@@ -614,6 +662,7 @@ func open_level(index: int) -> void:
 	if is_instance_valid(editor):
 		remember()
 	level_index = index
+	chapter = IceChapter.chapter_of_id(index)
 	var level := level_data(index)
 	var chapter_number := IceChapter.level_number(index)
 	var top := base(COURSES[course] + "训练区")
@@ -624,7 +673,8 @@ func open_level(index: int) -> void:
 	button(top, "知识库", open_guide)
 	if chapter_number > 0:
 		var section := IceChapter.section_for(chapter_number)
-		button(top, "关卡 %d/%d" % [chapter_number - section.y + 1, IceChapter.COUNTS[section.x]],
+		button(top, "关卡 %d/%d" % [chapter_number - section.y + 1,
+			IceChapter.chapter_counts(chapter)[section.x]],
 			show_ice_levels.bind(section.x, section.y))
 		button(top, "返回章节", show_ice_chapter)
 	else:
@@ -632,7 +682,7 @@ func open_level(index: int) -> void:
 	var header := row(root_box)
 	var briefing := column(header, 3)
 	expand(briefing)
-	label(briefing, "%02d  %s" % [chapter_number if chapter_number > 0 else index + 1, IceChapter.location_name(chapter_number) if chapter_number > 0 else level.name], 28, Color.WHITE)
+	label(briefing, "%02d  %s" % [chapter_number if chapter_number > 0 else index + 1, IceChapter.location_name_id(index) if chapter_number > 0 else level.name], 28, Color.WHITE)
 	label(briefing, level.task, 17, Color("#c8d3ed"))
 	var layout := row(root_box)
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -682,8 +732,8 @@ func open_level(index: int) -> void:
 	if chapter_number > 0:
 		next_action = show_ice_chapter
 		next_caption = "返回章节"
-		if chapter_number < IceChapter.LEVEL_COUNT:
-			next_action = open_level.bind(IceChapter.level_id(chapter_number + 1))
+		if chapter_number < IceChapter.chapter_level_count(chapter):
+			next_action = open_level.bind(IceChapter.level_id(chapter_number + 1, chapter))
 			next_caption = "下一关"
 	elif index + 1 < LEVELS.size():
 		next_action = open_level.bind(index + 1)
@@ -1173,8 +1223,8 @@ func show_result(success: bool, detail: String, collected: int, total_gems: int,
 	add_child(result)
 	var level := level_data(level_index)
 	var custom := level_index >= IceChapter.FIRST_NEW_ID
-	var code_target: int = level.code if custom else [2, 4, 5, 3, 7, 6, 8][level_index]
-	var step_target: int = level.steps if custom else [3, 4, 4, 6, 8, 4, 13][level_index]
+	var code_target: int = int(level.code_target) if custom else [2, 4, 5, 3, 7, 6, 8][level_index]
+	var step_target: int = int(level.step_target) if custom else [3, 4, 4, 6, 8, 4, 13][level_index]
 	var code_count := code_lines + int(course == 0)
 	# 三星评价（对齐官方规则）：
 	#   1 星 完成任务；2 星 代码行数达标；3 星 步数也达标

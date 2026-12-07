@@ -130,9 +130,12 @@ func build(level: Dictionary, index := 0) -> void:
 				glow.emission_enabled = true
 				glow.emission = Color("#d58219")
 			if symbol == "*":
-				var crystal := box(self, Vector3(0.27, 0.34, 0.27), Color("#7359d1"), spot + Vector3.UP * 0.29)
-				crystal.rotation_degrees = Vector3(28, 36, 28)
-				gems[point] = crystal
+				spawn_crystal(point)
+	# 被起点/终点/雪橇符号覆盖的晶体，按 gem_cells 补齐
+	for entry in level.get("gem_cells", []):
+		var gem_cell := Vector2i(int(entry[0]), int(entry[1]))
+		if not gems.has(gem_cell):
+			spawn_crystal(gem_cell)
 	# 企鹅与雪橇
 	for cell: Vector2i in animals:
 		spawn_penguin(cell, String(animals[cell]))
@@ -161,6 +164,14 @@ func build(level: Dictionary, index := 0) -> void:
 	camera.size = maxf(5.4, float(rect.size.x + rect.size.y) * 0.9)
 	camera.position = Vector3(6, 6.5, 8)
 	camera.look_at(center)
+
+## 紫晶样本
+func spawn_crystal(cell: Vector2i) -> void:
+	tiles[cell] = true
+	var crystal := box(self, Vector3(0.27, 0.34, 0.27), Color("#7359d1"),
+		at(cell) + Vector3.UP * 0.29)
+	crystal.rotation_degrees = Vector3(28, 36, 28)
+	gems[cell] = crystal
 
 ## 企鹅：阿德利企鹅造型（黑背、白腹、橙色喙与脚）
 func spawn_penguin(cell: Vector2i, kind: String) -> void:
