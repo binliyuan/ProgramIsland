@@ -4,8 +4,19 @@ extends "res://scripts/lesson_runtime.gd"
 const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const INVALID_CELL := Vector2i(-9999, -9999)
 const MAX_STEPS := 512
+const MAX_OUTPUT_LINES := 64
+const MAX_OUTPUT_LENGTH := 256
+const RELATIVE := ["forward", "right", "backward", "left"]
+const CARDINAL := ["east", "south", "west", "north"]
+const SENSORS := ["can_pass", "can_pass_coordinate", "can_pass_direction",
+	"check_location", "get_orientation", "predict_forward_coordinates", "get_coordinates"]
 
 var steps: Array[String] = []
+## 与 steps 一一对应的源代码行号，从 1 开始。同一行可生成多步动作。
+var step_lines: Array[int] = []
+var output: Array[String] = []
+var _score_cells: Array[Vector2i] = []
+var _vehicle_cells: Array[Vector2i] = []
 var position := Vector2i.ZERO
 var heading := 0
 var tiles: Dictionary
@@ -29,6 +40,8 @@ var _features: Dictionary
 func run(source: String, level_tiles: Dictionary, level_gems: Dictionary,
 		level_animals := {}, level_vehicle := INVALID_CELL, level_features := {}) -> void:
 	steps.clear()
+	step_lines.clear()
+	output.clear()
 	tiles = level_tiles
 	gems = level_gems.duplicate()
 	animals = level_animals.duplicate()
@@ -52,6 +65,10 @@ func run(source: String, level_tiles: Dictionary, level_gems: Dictionary,
 		riding_tiles[level_vehicle] = level_vehicle
 	for cell: Vector2i in riding_tiles:
 		riding_tiles[cell] = cell
+	_score_cells.assign(gems.keys())
+	_score_cells.sort_custom(_board_order)
+	_vehicle_cells.assign(riding_tiles.keys())
+	_vehicle_cells.sort_custom(_board_order)
 	interpret(source)
 
 func violate_five_meter(next: Vector2i) -> bool:
@@ -70,6 +87,7 @@ func _record(code: String) -> bool:
 		fail("动作超过 %d 步，请检查循环次数。" % MAX_STEPS)
 		return false
 	steps.append(code)
+	step_lines.append(_line)
 	return true
 
 func _travel(kind: String, count: int) -> void:
@@ -125,7 +143,139 @@ func _call_model(args: Array) -> Variant:
 		model_called = true
 	return null
 
+# 按地图从上到下、同行从左到右编号。拿走晶体或移动载具不会让其他对象改号。
+func _board_order(a: Vector2i, b: Vector2i) -> bool:
+	return a.y < b.y if a.y != b.y else a.x < b.x
+
+func _coordinates(name: String) -> Variant:
+	var cell: Variant
+	if name == "car0":
+		cell = position
+	elif name == "goal":
+		cell = _features.get("goal")
+	else:
+		var score := name.begins_with("score")
+		var suffix := name.trim_prefix("score" if score else "vehicle")
+		if not (score or name.begins_with("vehicle")) or not suffix.is_valid_int() \
+				or suffix.length() > 8 or str(int(suffix)) != suffix or int(suffix) < 0:
+			return fail("坐标对象请使用 car0、goal、score0 或 vehicle0 等名称。")
+		var index := int(suffix)
+		if score and index < _score_cells.size():
+			if gems.has(_score_cells[index]):
+				cell = _score_cells[index]
+		elif not score and index < _vehicle_cells.size():
+			var origin := _vehicle_cells[index]
+			cell = position if aboard and origin == vehicle_origin else riding_tiles.find_key(origin)
+	if cell == null or cell == INVALID_CELL:
+		return null
+	return [cell.x, cell.y]
+
+func _location(cell: Vector2i) -> String:
+	# 起点、终点和车上都可以有晶体，优先返回可拾取的物品。
+	if gems.has(cell):
+		return "score"
+	if cell == position:
+		return "car"
+	if riding_tiles.has(cell):
+		return "vehicle"
+	if animals.has(cell):
+		return "colony" if animals[cell] == "colony" else "animal"
+	if _features.get("gaps", {}).has(cell):
+		return "gap"
+	if not tiles.has(cell):
+		return "void"
+	if violate_five_meter(cell):
+		return "blocked"
+	return "goal" if cell == _features.get("goal") else "road"
+
+func _sense(cmd: String, args: Array) -> Variant:
+	if cmd == "get_coordinates":
+		if args.size() > 1 or (not args.is_empty() and not args[0] is String):
+			return fail("get_coordinates 接受一个对象名，例如 'car0' 或 'score0'。")
+		return _coordinates("car0" if args.is_empty() else args[0])
+	# 所有机器人传感器都可以省略最后一个 'car0' 参数。
+	if cmd != "check_location" and not args.is_empty() and args.back() is String and args.back() == "car0":
+		args = args.slice(0, args.size() - 1)
+	match cmd:
+		"can_pass_coordinate", "check_location":
+			if args.size() not in [2, 3] or not args[0] is int or not args[1] is int:
+				return fail("%s 需要整数坐标 x、y，可再指定地图层 1。" % cmd)
+			if args.size() == 3 and (not args[2] is int or args[2] != 1):
+				return fail("当前棋盘只有第 1 层。")
+			var cell := Vector2i(args[0], args[1])
+			return _walkable(cell) if cmd == "can_pass_coordinate" else _location(cell)
+		"can_pass_direction":
+			if args.size() != 1 or not args[0] is String:
+				return fail("请用引号填写方向，例如 can_pass_direction('left', 'car0')。")
+			var i := RELATIVE.find(args[0])
+			if i >= 0:
+				i = (heading + i) % 4
+			else:
+				i = CARDINAL.find(args[0])
+			if i < 0:
+				return fail("相对方向为 forward、right、backward、left，绝对方向为 east、south、west、north。")
+			return _walkable(position + DIRECTIONS[i])
+		"get_orientation":
+			if not args.is_empty():
+				return fail("get_orientation 只接受可选的 'car0'。")
+			return CARDINAL[heading]
+		"can_pass", "predict_forward_coordinates":
+			if args.size() > 1 or (not args.is_empty() and not args[0] is int):
+				return fail("%s 接受可选的整数距离和 'car0'。" % cmd)
+			var distance: int = 1 if args.is_empty() else args[0]
+			if distance < 0 or distance > MAX_STEPS:
+				return fail("探测距离应在 0 至 %d 之间。" % MAX_STEPS)
+			var delta: Vector2i = DIRECTIONS[heading]
+			if cmd == "predict_forward_coordinates":
+				var target := position + delta * distance
+				return [target.x, target.y]
+			for i in range(1, distance + 1):
+				if not _walkable(position + i * delta):
+					return false
+			return true
+	return fail("未知传感器。")
+
+# 只处理课程值。边遍历边裁剪，避免先把大型嵌套列表整体转换成字符串。
+func _format_value(value: Variant, limit: int, depth := 0) -> String:
+	if value == null:
+		return "None".left(limit)
+	if value is bool:
+		return ("True" if value else "False").left(limit)
+	if value is String:
+		return ("'" + value.left(limit) + "'").left(limit) if depth > 0 else value.left(limit)
+	if not value is Array:
+		return str(value).left(limit)
+	if depth >= 8:
+		return "[…]".left(limit)
+	var result := "["
+	for item: Variant in value:
+		if result.length() >= limit:
+			break
+		if result.length() > 1:
+			result += ", "
+		if result.length() < limit:
+			result += _format_value(item, limit - result.length(), depth + 1)
+	return (result + "]").left(limit)
+
+func _print_line(args: Array) -> void:
+	if output.size() >= MAX_OUTPUT_LINES:
+		output[-1] = "……输出超过 %d 行，后续内容已省略。" % MAX_OUTPUT_LINES
+		return
+	var text := ""
+	for i in args.size():
+		if i > 0:
+			text += " "
+		if text.length() > MAX_OUTPUT_LENGTH:
+			break
+		text += _format_value(args[i], MAX_OUTPUT_LENGTH + 1 - text.length())
+	if text.length() > MAX_OUTPUT_LENGTH:
+		text = text.left(MAX_OUTPUT_LENGTH - 1) + "…"
+	output.append(text)
+
 func lesson_command(name: String, args: Array) -> Variant:
+	if name == "print":
+		_print_line(args)
+		return null
 	if name == "car0.callModel":
 		return _call_model(args)
 	var cmd := name
@@ -133,6 +283,8 @@ func lesson_command(name: String, args: Array) -> Variant:
 		if name.get_slice(".", 0) not in ["coder", "car", "car0"]:
 			return fail("未知角色：%s。" % name)
 		cmd = name.get_slice(".", 1)
+	if cmd in SENSORS:
+		return _sense(cmd, args)
 	match cmd:
 		"forward", "backward", "vehicle_forward":
 			if args.size() > 1 or (not args.is_empty() and not args[0] is int):
