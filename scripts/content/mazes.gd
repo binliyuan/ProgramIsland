@@ -237,6 +237,8 @@ static func _steer(r: Lesson) -> void:
         coder.right()
         coder.right()
     move()"""
+		if r.number == 28:
+			code = code.trim_suffix("move()") + "coder.forward(1)"
 	elif r.number <= 32:
 		code = """def choose(right):
     if right and can_move_right():
@@ -287,7 +289,7 @@ for i in range(len(legs)):
 		["左岸巡航", "换到左侧扶墙，优先选择左手方向的道路。", "把首个判断改为检查左侧。每轮循环只选择一个出口。", "can_move_left()"],
 		["保持航向", "左边不通、前方有路时，沿当前航向通过岔口。", "检查前方的传感器是 can_move()。这个分支不需要额外转向。", "can_move()"],
 		["末位出路", "先查左侧和前方，再查剩余侧面。", "第三个分支检测右侧，只有前三个方向均受阻才允许掉头。", "can_move_right()"],
-		["单步推进", "左手扶墙，一轮只前进一格，途中遇死路就掉头。", "把移动留在分支外，确保无论选择哪条道路都只执行一次 move()。", "move()"],
+		["单步推进", "左手扶墙，一轮只前进一格，途中遇死路就掉头。", "把移动留在分支外，调用 coder.forward，距离填写一格。", "coder.forward(1)"],
 		["交替巡线", "偶数对步先靠右，接下来的两步改靠左，四步一轮。", "i 从零开始，i % 4 的结果为 0 或 1 时传入 True。", "i % 4 < 2"],
 		["航向开关", "让参数 right 同时控制右侧优先与左侧优先。", "右侧优先且通道存在时才能右转。使用 and 同时要求两个条件成立。", "right and can_move_right()"],
 		["反向阶段", "每四步中的后两步优先向左探测。", "右侧优先的开关为假时才去左边，试试 not right。", "not right and can_move_left()"],
