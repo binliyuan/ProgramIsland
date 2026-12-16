@@ -25,7 +25,14 @@ static func section_for(number: int) -> Vector2i:
 static func build(number: int) -> Dictionary:
 	if number < 1 or number > LEVEL_COUNT:
 		return {}
-	return LevelBuilder.compose(_specs()[number - 1])
+	var level := LevelBuilder.compose(_specs()[number - 1])
+	if number == 10:
+		# 起点与出口相邻。三个转角都有路标，避免反向绕过整段巡查。
+		var checkpoints: Array[Vector2i] = []
+		for corner in [Vector2i(2, 0), Vector2i(2, 2), Vector2i(-1, 2)]:
+			checkpoints.append(corner - level.offset)
+		level.checkpoints = checkpoints
+	return level
 
 # ── 40 关定义 ──────────────────────────────────────────────────
 static func _specs() -> Array[Dictionary]:
@@ -78,8 +85,8 @@ static func _specs() -> Array[Dictionary]:
 	 "ops": ["F:3", "C", "R", "F:2"]},
 
 	{"name": "峡口路牌", "skill": "三次转向",
-	 "task": "走廊呈回字形，需要连续三次转向才能走通。",
-	 "hint": "每前进 2 步就右转一次，共三次。",
+	 "task": "经过三个蓝色转角路标，再到金色信标。每次转弯都向右。",
+	 "hint": "前两段各走 2 格，后两段各走 3 格。到达每个蓝色路标时右转一次。",
 	 "ops": ["F:2", "R", "F:2", "R", "F:3", "R", "F:3"]},
 
 	# ══════ 载具移动 11-20 ══════

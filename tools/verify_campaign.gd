@@ -94,9 +94,10 @@ func verify(ch: int, n: int) -> void:
 		var exercise := Program.new()
 		exercise.run(level.starter, tiles, gems, level.animals, Program.INVALID_CELL, options)
 		check(not Rules.failure(level, exercise).is_empty(), key + "初始填空程序直接通关")
-	if ch == 0 and n in [6, 15, 18, 24]:
+	if ch == 0 and n in [6, 10, 15, 18, 24]:
 		var invalid := {
 			6: "right()\njump()",
+			10: "coder.backward(1)\nleft()\nmove()",
 			15: "board()\nvehicle_forward(3)\nmove()\nright()\nmove()",
 			18: "board()\nvehicle_forward(6)",
 			24: "coder.forward(2)\nsnap()\nsnap()\ncoder.forward(5)"
