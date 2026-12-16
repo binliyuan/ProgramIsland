@@ -94,6 +94,9 @@ func verify(ch: int, n: int) -> void:
 		var exercise := Program.new()
 		exercise.run(level.starter, tiles, gems, level.animals, Program.INVALID_CELL, options)
 		check(not Rules.failure(level, exercise).is_empty(), key + "初始填空程序直接通关")
+	if ch == 2 and n == 22:
+		check(level.source.count("coder.forward(step)") == 3 and level.source.count("step = ") == 3,
+			key + "三段路均需读取更新后的变量")
 	if ch == 10 and n == 28:
 		check(level.starter.contains("elif can_move():") and level.starter.ends_with("    ___"), key + "应补全单步前进")
 	if ch == 10 and n == 32:

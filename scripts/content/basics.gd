@@ -13,6 +13,13 @@ static func _variables(r: Lesson) -> void:
 	var n := r.n
 	var t := r.turn
 	var u := r.other
+	if r.number == 22:
+		# 三段巡查复用同一距离。过桥时更新变量，再恢复去程的读数。
+		r.path = [a, t, b, t, a + 1]
+		r.explain("潮尺校准", "沿 U 形水渠带回两枚样本。用同一个步长变量记录去程、横渡和回程，回程比去程多一格。",
+			"先保存去程长度，横渡时把步长改为 {b}，返程时用保存的长度加一。注意每次移动前 step 的值。",
+			"step = «{a}»\nsaved = step\ncoder.forward(step)\n{turn}\nstep = «{b}»\ncoder.forward(step)\n{turn}\nstep = «saved + 1»\ncoder.forward(step)")
+		return
 	match r.section:
 		0:
 			match r.variety:
