@@ -4,6 +4,8 @@ const IceExpeditionArt = preload("res://scripts/ice_expedition_art.gd")
 const IceTrailAlignment = preload("res://assets/courses/ice_expedition/trail_alignment.gdshader")
 const IceExpeditionScroll = preload("res://scripts/ice_expedition_scroll.gd")
 const Rules = preload("res://scripts/campaign_rules.gd")
+const WorldBackdrop = preload("res://scripts/world_backdrop.gd")
+const GridInspector = preload("res://scripts/grid_inspector.gd")
 const LevelPreview = preload("res://scripts/level_preview.gd")
 const AILab = preload("res://scripts/ai_lab.gd")
 const IceChapter = preload("res://scripts/ice_chapter.gd")
@@ -80,6 +82,7 @@ var viewport: SubViewport
 var board: Node3D
 var status: Label
 var run_metrics: Label
+var inspector: GridInspector
 var playback_speed: OptionButton
 var progress_label: Label
 var editor: CodeEdit
@@ -974,7 +977,18 @@ func open_level(index: int) -> void:
 	left_panel.size_flags_stretch_ratio = 0.72
 	var left := column(left_panel)
 	var board_header := row(left)
-	expand(label(board_header, "任务场景", 18))
+	inspector = GridInspector.new(level)
+	inspector.name = "GridInspector"
+	inspector.hide()
+	var view := button(board_header, "俯视坐标", func(): inspector.visible = not inspector.visible)
+	view.name = "GridToggle"
+	view.tooltip_text = "切换 3D 场景与俯视图，查看位置和朝向"
+	inspector.visibility_changed.connect(func():
+		view.text = "3D 场景" if inspector.visible else "俯视坐标"
+	)
+	var room := Control.new()
+	expand(room)
+	board_header.add_child(room)
 	pause_button = button(board_header, "暂停", toggle_pause)
 	step_button = button(board_header, "单步", func(): queued_steps += 1)
 	pause_button.hide()
@@ -985,15 +999,21 @@ func open_level(index: int) -> void:
 	preview.custom_minimum_size.y = 220
 	preview.clip_contents = true
 	left.add_child(preview)
-	var scenery := TextureRect.new()
-	scenery.texture = SCENE_BACKDROP
-	scenery.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	scenery.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	scenery.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.add_child(scenery)
+	if WorldBackdrop.SKY.has(chapter):
+		var scenery := WorldBackdrop.new()
+		preview.add_child(scenery)
+		scenery.setup(chapter, chapter_number)
+	else:
+		var polar := TextureRect.new()
+		polar.texture = SCENE_BACKDROP
+		polar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		polar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		polar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		preview.add_child(polar)
 	var frame := SubViewportContainer.new()
 	frame.stretch = true
 	preview.add_child(frame)
+	preview.add_child(inspector)
 	frame.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			board.orbit(event.relative.x)
@@ -1564,6 +1584,8 @@ func reset_board() -> void:
 	board = Board.new()
 	viewport.add_child(board)
 	board.build(active_level, chapter if chapter >= 0 else level_index)
+	inspector.board = board
+	inspector.queue_redraw()
 
 func task_count() -> int:
 	# 金色信标始终是一项目标。
@@ -1599,6 +1621,8 @@ func mark_line(line: int) -> void:
 
 func update_metrics(collected: int, code_lines: int, moves: int, total_gems: int) -> void:
 	task_progress = Vector3i(collected, moves, total_gems)
+	if inspector.visible:
+		inspector.queue_redraw()
 	run_metrics.text = "任务 %d/%d   代码 %d/%d   步数 %d/%d" % [
 		collected, total_gems, code_lines, active_level.code_target, moves, active_level.step_target]
 

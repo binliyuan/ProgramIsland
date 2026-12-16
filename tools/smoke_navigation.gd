@@ -52,6 +52,11 @@ func test() -> void:
 		check(false, "进入编辑器")
 		quit(1)
 		return
+	await click(find("GridToggle"))
+	check(game.inspector.visible and game.inspector.board == game.board, "俯视坐标视图")
+	game.reset_run()
+	check(game.inspector.board == game.board, "重置后更新地图")
+	await click(find("GridToggle"))
 	game.editor.text = "coder.forward(4)"
 	await click(game.run_button)
 	for i in 30:
