@@ -96,6 +96,8 @@ func verify(ch: int, n: int) -> void:
 		check(not Rules.failure(level, exercise).is_empty(), key + "初始填空程序直接通关")
 	if ch == 10 and n == 28:
 		check(level.starter.contains("elif can_move():") and level.starter.ends_with("    ___"), key + "应补全单步前进")
+	if ch == 10 and n == 32:
+		check(level.starter.contains("elif not can_move():") and level.starter.ends_with("choose(___)\n    ___"), key + "节拍判断与移动空位")
 	if ch == 1 and n == 2:
 		check(level.goal - start == Vector2i(5, 3) and tiles.size() == 9, key + "台阶应当逐级前进且没有重叠")
 	if ch == 0 and n in [6, 10, 15, 18, 24]:

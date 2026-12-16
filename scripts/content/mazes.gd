@@ -155,7 +155,8 @@ static func _exercise(r: Lesson, code: String, lessons: Array, offset: int) -> v
 	var text := code.format(r.fields)
 	for i in range(3, lesson.size()):
 		var fragment := String(lesson[i]).format(r.fields)
-		var start := text.find(fragment)
+		# move() 也会出现在 can_move() 中。要挖空的是循环末尾的独立动作。
+		var start := text.rfind(fragment) if fragment == "move()" else text.find(fragment)
 		assert(start >= 0, "检查填空 %d %s" % [r.number, fragment])
 		text = text.left(start) + "«" + fragment + "»" + text.substr(start + fragment.length())
 	r.explain(lesson[0], lesson[1], lesson[2], text)
