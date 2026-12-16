@@ -104,6 +104,54 @@ func test() -> void:
 		game.open_level(id)
 		await settle()
 		check(game.root_box.size.x <= 1234 and game.root_box.size.y <= 754, "窗口溢出 %d %s" % [id, game.root_box.size])
+	# 三套课程都要能切到 AI，并且演示不能覆盖未完成的个人程序或进度。
+	game.show_map()
+	await settle()
+	var previous := FileAccess.get_file_as_bytes(save_path)
+	await click(find("Demonstration"))
+	check(game.demonstration, "全关演示入口")
+	for mode in [0, 1, 2]:
+		game.switch_course(mode)
+		if game.chapter_slide != Catalog.FIRST_AI:
+			await settle()
+			await click(find("CourseToggle"))
+		check(game.course == mode and game.mode_total(mode) == 920, "切换 AI 不能改变模式")
+		await settle()
+		await click(find("Chapter13"))
+		await click(find("Section3"))
+		check(not find("Level1320").disabled, "演示允许选择末关")
+		await click(find("Level1320"))
+		check(game.course == mode and game.level_index == 1320, "AI 选关")
+		await game.run_program()
+		check(game.has_node("SuccessOverlay") and game.board.gems.is_empty(), "演示执行 %d" % mode)
+		check(not game.completed_by_mode[mode].has(1320) and game.model_accuracy.is_empty(), "演示不修改个人数据")
+		game.open_level(1079)
+		await settle()
+		check(game.root_box.size.x <= 1234 and game.root_box.size.y <= 754, "长程序溢出 %d %s" % [mode, game.root_box.size])
+		game.run_program()
+		game.toggle_pause()
+		for frame in 5:
+			await process_frame
+		check(game.paused and not game.board.is_acting and game.execution_log.size() == 1, "暂停")
+		await click(game.step_button)
+		await settle()
+		check(game.paused and game.execution_log.size() == 2, "单步只能执行一个动作")
+		game.toggle_pause()
+		for frame in 200:
+			if game.has_node("SuccessOverlay") or game.has_node("FailureOverlay"):
+				break
+			await process_frame
+		check(game.has_node("SuccessOverlay"), "继续回放")
+		game.show_map()
+		await settle()
+	check(FileAccess.get_file_as_bytes(save_path) == previous, "演示不写存档")
+	await click(find("Demonstration"))
+	check(not game.demonstration, "退出演示")
+	game.switch_course(1)
+	game.open_level(0)
+	game.editor.text = "print(get_orientation())\ncoder.forward(4)"
+	await game.run_program()
+	check("east" in game.terminal.text, "输出回显")
 	game.queue_free()
 	await settle()
 	var legacy := ConfigFile.new()

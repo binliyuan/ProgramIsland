@@ -2,9 +2,11 @@
 
 用 Godot 4.7 开发的本地编程闯关项目。打开 `project.godot`，运行主场景 `Main.tscn`，从首页进入浮岛航线。新存档默认使用 Python。点击岛屿可浏览小节和关卡缩略图，绿色表示起点，金色表示信标，紫色表示晶体。每章可单独开始，章内顺序解锁。
 
+要直接检查任意一关，在地图底部点击「全关演示」，选择课程、章节和小节后进入关卡。演示载入当前语言的完整程序，点击「运行程序」可以暂停、单步或继续回放。AI 演示使用本地标准样本计算模拟成绩。演示不会修改个人通关记录、模型和草稿。点击「退出演示」可返回正常练习。
+
 ## 课程
 
-Python 共 14 章、920 关，满分 3000 能量。章节主题与各节数量按 2026 年 12 月 16 日右侧 Python 课程目录核对。保留本地原有的两章 80 关和项目素材，新增 840 关使用本地创作的任务、教学程序、规则与地图。课程分布可对照，题面与关卡设计独立。离线存档不与网站账号同步。
+图形化、Python、C++ 各有 14 章、920 关，满分各为 3000 能量。章节主题与各节数量按 2026 年 12 月 16 日右侧 Python 课程目录核对。保留本地原有的两章 80 关和项目素材，新增 840 关使用本地创作的任务、教学程序、规则与地图。课程分布可对照，题面与关卡设计独立。离线存档不与网站账号同步。
 
 | 章节 | 主题 | 各小节关数 | 合计 |
 | --- | --- | --- | ---: |
@@ -24,11 +26,29 @@ Python 共 14 章、920 关，满分 3000 能量。章节主题与各节数量�
 | AI 雨林守护 | 道路识别和综合调优 | 5 / 5 / 5 / 5 | 20 |
 
 - Python 使用内置教学解释器，支持整数、条件、循环、函数、列表、递归和棋盘指令。单次运行限制为 512 行、5 万次求值预算和 512 个回放动作。代码在游戏内解释执行，无法导入外部 Python 库。
-- 图形化与 C++ 课程子集共用 860 个常规棋盘，支持基本动作、控制结构和科考装备。进阶题的填空、参考程序和代码行数目标以 Python 为准。AI 课程按钮会切到 Python。独立练习不计入章节总数。
+- 图形化模式每关提供中文积木。除自由搭建的首关外，可在「本关」栏选择候选项补充空位。支持拖动、调整顺序、选择空位、撤销与还原。
+- C++ 支持课程所需的整型、条件、循环、函数、递归和 vector。引擎将受限教学片段转换为同一套动作指令，无需安装系统编译器。语言子集与标准 C++ 的功能有差异，辅助函数不计入学生代码行数。
+- 三个模式各自记录模型和分数，可以从任一模式进入 60 个 AI 任务。独立练习不计入章节总数。
 - 按任务说明收集晶体、喂食、拍摄、换乘或通过路标，抵达信标后结算。跳跃只用于裂缝。步行、跳跃和转向计步，乘车位移不计步。拖动可旋转场景，滚轮可缩放。重置可中断播放。
 - 常规关完成得 1 点，代码行数与步数达标各加 1 点。AI 关按模拟准确率乘以 5 计基础分，另外两项各 1 点。每种模式分别保存每关历史最高能量。
 - AI 实验室用本地绘制的样本模拟数据标注、调参和验证，评分来自框选重合度、类别和参数匹配。达到 60% 后点击应用模型，在终点调用本关模型。此过程不上传图片，不运行外部机器学习服务。
 - 进度保存在 `user://progress.cfg`。原有第 1 章和第 2 章的关卡 ID 继续有效。第二章按主题重排，已通关的旧题可重玩，继续学习会补齐未完成的新题。编辑区草稿在本次运行期间按模式与关卡暂存。
+
+## 程序调试
+
+执行时高亮当前代码或积木，点击「暂停」后可单步推进。Python 和 C++ 可以用 `print` 检查变量或位置。输出保留最多 64 行，每行 256 字符。C++ 语句需以分号结尾。
+
+迷宫格子从左上角的 (0, 0) 开始，x 向右增加，y 向下增加。地图层号为 1。以下为 Python 用法。
+
+| 示例 | 含义 |
+| --- | --- |
+| `can_pass(2)` | 前方连续两格能否通过 |
+| `can_pass_direction("left", "car0")` | 当前朝向左侧能否通行 |
+| `can_pass_coordinate(1, 0, 1, "car0")` | 指定格能否通行 |
+| `get_coordinates("score0")` | 第一枚晶体的位置，编号按初始地图从上到下、同行从左到右 |
+| `get_orientation()` | 当前朝向，使用 east、south、west、north |
+| `predict_forward_coordinates()` | 预测前方一格的坐标 |
+| `check_location(1, 0, 1)` | 查询格子内容，例如 score、gap、road 或 goal |
 
 ## 运行与验证
 
@@ -43,15 +63,22 @@ godot --path .
 
 ```bash
 godot --headless --path . -s tools/test_program.gd
+godot --headless --path . -s tools/test_sensors.gd
+godot --headless --path . -s tools/test_cpp_course.gd
+godot --headless --path . --fixed-fps 60 -s tools/test_block_course.gd
 godot --headless --path . -s tools/verify_campaign.gd
+godot --headless --path . -s tools/verify_walkthrough.gd
 godot --headless --path . -s tools/verify_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_navigation.gd
-godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --all
+godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode blocks --all
+godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode python --all
+godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cpp --all
 ```
 
+- `verify_walkthrough.gd` 从地图独立复核动作、道具和填空。追加 `-- --report /tmp/walkthrough.csv` 可导出含 920 行明细的课程报告。
 - `verify_campaign.gd` 检查 920 个编号、分节、题目字段、地图和参考解是否一致，重放常规关 C++ 基础指令，检查误判通关与未达标模型。
-- `smoke_campaign.gd` 实例化主场景、代码编辑器、3D 棋盘、AI 面板和结算界面。省略 `-- --all` 时仅运行每章首尾两关。换成 `-- --level 3 40` 可单独回放第 3 章第 40 关。无头回放检查逻辑与动画位置，不做逐帧像素比较。
+- `smoke_campaign.gd` 实例化主场景、代码编辑器、3D 棋盘、AI 面板和结算界面。省略 `--all` 时仅运行每章首尾两关。把 `--all` 换成 `--level 3 40` 可单独回放第 3 章第 40 关。无头回放检查逻辑与动画位置，不做逐帧像素比较。
 - `smoke_navigation.gd` 测试点选、跳转、失败重试、成绩隔离和存档迁移。AI 界面鼠标测试在 `smoke_ai_lab.gd` 中。
 - Web 和 Android 使用现有导出预设。导出 Web 后需通过 HTTP 服务打开。仓库中历史 APK 需要重新导出才能包含本版本。
 
