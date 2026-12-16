@@ -12,7 +12,7 @@ var layout: Control
 var knowledge_panel: PanelContainer
 var knowledge_toggle: Button
 
-func show_result(success: bool, detail: String, metrics: Array[String], topic: String, next_caption: String, stars := 0) -> void:
+func show_result(success: bool, detail: String, metrics: Array[String], topic: String, next_caption: String, stars := 0, score := "", has_video := false) -> void:
 	color = Color("#060915b8")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layout = Control.new()
@@ -65,13 +65,13 @@ func show_result(success: bool, detail: String, metrics: Array[String], topic: S
 				Vector2(12, 68), Vector2(44, 29), Vector2(26, 29), Vector2(36, 0)
 			])
 			bolt_shape.position = Vector2(meter_x + index * 83 + 9, 263)
-			bolt_shape.color = Color("#ffd16c") if success else Color("#8492c8")
+			bolt_shape.color = Color("#ffd16c") if success and index < stars else Color("#8492c8")
 			layout.add_child(bolt_shape)
 			continue
 		var bolt := text_at("ϟ", Rect2(meter_x + index * 83, 248, 65, 101), 77,
-			Color("#ffd16c") if success else Color("#3c4676"))
+			Color("#ffd16c") if success and index < stars else Color("#3c4676"))
 		bolt.add_theme_constant_override("outline_size", 7)
-		bolt.add_theme_color_override("font_outline_color", Color("#cd7330") if success else Color("#8492c8"))
+		bolt.add_theme_color_override("font_outline_color", Color("#cd7330") if success and index < stars else Color("#8492c8"))
 	for index in metrics.size():
 		var fill := Color("#258e81") if success else Color("#bd5054")
 		text_at(metrics[index], Rect2(510 + index * 107, 367, 99, 35), 15, Color.WHITE, fill)
@@ -88,11 +88,11 @@ func show_result(success: bool, detail: String, metrics: Array[String], topic: S
 			icon.add_theme_constant_override("outline_size", 5)
 			icon.add_theme_color_override("font_outline_color",
 				Color("#b47714") if lit else Color("#3a4468"))
-		var verdict: String = ["完成任务", "代码很简洁", "完美无与伦比"][clampi(stars - 1, 0, 2)]
-		text_at(verdict, Rect2(526, 482, 257, 26), 17, Color("#ffe69d"))
-	result_button("修改我的答案", Rect2(459, 548, 170, 54), Color("#4285e9"), edit_requested.emit)
-	result_button(next_caption, Rect2(675, 548, 145, 54), Color("#e49a42"), next_requested.emit)
-	build_knowledge(topic)
+		text_at(score, Rect2(526, 482, 257, 26), 17, Color("#ffe69d"))
+	result_button("修改我的答案", Rect2(459 if success else 555, 548, 170, 54), Color("#4285e9"), edit_requested.emit)
+	if success:
+		result_button(next_caption, Rect2(675, 548, 145, 54), Color("#e49a42"), next_requested.emit)
+	build_knowledge(topic, has_video)
 
 func place_layout() -> void:
 	var ratio := minf(size.x / 1280.0, size.y / 720.0)
@@ -136,7 +136,7 @@ func result_button(caption: String, bounds: Rect2, fill: Color, handler: Callabl
 	item.pressed.connect(handler)
 	return item
 
-func build_knowledge(topic: String) -> void:
+func build_knowledge(topic: String, has_video: bool) -> void:
 	knowledge_panel = PanelContainer.new()
 	knowledge_panel.add_theme_stylebox_override("panel", title_style(Color("#fff4d4"), Color("#dba449")))
 	layout.add_child(knowledge_panel)
@@ -145,9 +145,11 @@ func build_knowledge(topic: String) -> void:
 	knowledge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var heading := text_at("知识拓展", Rect2(994, 161, 130, 42), 23, Color("#78481f"))
 	var topic_label := text_at("本关知识点", Rect2(999, 311, 139, 31), 17, Color("#563c28"))
-	var video := result_button("教学视频", Rect2(995, 227, 130, 68), Color("#4c8cc7"), video_requested.emit)
+	var video := result_button("教学视频" if has_video else "本关提示", Rect2(995, 227, 130, 68), Color("#4c8cc7"), video_requested.emit)
 	var answer := result_button("参考答案", Rect2(1129, 227, 130, 68), Color("#4c8cc7"), answer_requested.emit)
-	var guide := result_button(topic, Rect2(998, 349, 198, 43), Color("#8b7660"), guide_requested.emit)
+	var guide := result_button(topic, Rect2(998, 349, 256, 43), Color("#8b7660"), guide_requested.emit)
+	guide.clip_text = true
+	guide.tooltip_text = topic
 	var entries: Array[Control] = [knowledge_panel, heading, topic_label, video, answer, guide]
 	knowledge_toggle = result_button("收起 ›", Rect2(1164, 160, 99, 44), Color("#b67339"), func():
 		var expanded := not knowledge_panel.visible

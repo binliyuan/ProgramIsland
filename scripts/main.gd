@@ -3,6 +3,9 @@ extends Control
 const IceExpeditionArt = preload("res://scripts/ice_expedition_art.gd")
 const IceTrailAlignment = preload("res://assets/courses/ice_expedition/trail_alignment.gdshader")
 const IceExpeditionScroll = preload("res://scripts/ice_expedition_scroll.gd")
+const Rules = preload("res://scripts/campaign_rules.gd")
+const LevelPreview = preload("res://scripts/level_preview.gd")
+const AILab = preload("res://scripts/ai_lab.gd")
 const IceChapter = preload("res://scripts/ice_chapter.gd")
 const CourseIsland = preload("res://scripts/course_island.gd")
 const CRYSTAL_VIDEO := "res://assets/tutorials/crystal-collection.mp4"
@@ -37,6 +40,16 @@ const GUIDE := [
 	["路径规划", "折线路径", "左右交替转向会走出之字形。把「前进、右转、前进、左转」放进循环，就能一路折线推进。"],
 	["路径规划", "U型路径", "走出去、横跨、再折返回来，构成 U 形。U 型两岸步数常常相同，注意观察对称结构。"],
 	["科考装备", "载具规则", "登乘雪橇后用驾驶积木移动。载人时被动移动不计步，但主动转向仍然计步。"],
+	["编程进阶", "变量与数列", "用 n = 2 给变量赋值。每轮执行 n += 1，步数会变为 2、3、4……。把加法换成 n *= 2，步数会变为 2、4、8……。"],
+	["编程进阶", "比较与取余", "用 == 判断相等，!= 判断不相等。把整数除以 2 的余数写成 n % 2。结果等于 0 时，n 是偶数。"],
+	["编程进阶", "循环嵌套", "外层循环决定有多少组，内层循环决定每组执行多少次。让两层使用不同变量，例如 i 和 j。"],
+	["编程进阶", "列表与递推", "route = [2, 3] 保存一组数。route[0] 取第一个数。用 route.append(route[-1] + 1) 把下一个数放到末尾。"],
+	["编程进阶", "函数与参数", "def walk(n): 定义一段可重复使用的动作。把函数体缩进四个空格。执行 walk(3) 时，参数 n 的值为 3。"],
+	["编程进阶", "递归", "函数可以调用自己。先写停止条件，例如当 n == 0 时执行 return，然后用更小的 n 再调用一次。"],
+	["编程进阶", "迷宫侦测", "can_move() 判断前方是否可走。can_move_left() 和 can_move_right() 检查左右侧。at_goal() 判断是否到达终点。"],
+	["编程进阶", "广度与深度优先", "广度优先把邻居追加到队尾，从队首逐层取出，在等步长地图上能找到最短路。深度优先沿一个方向走到底，再回退寻找分支。两者都应标记已访问格。"],
+	["AI 实验室", "框选与分类", "先选类别，再拖出紧贴物体的矩形。每个目标标一次。点击标注框可移除，切换图片检查是否漏标。"],
+	["AI 实验室", "训练与应用", "调整学习率和批次大小，观察本地模拟的准确率。达到 60% 后应用模型，再让小车在金色信标调用 car0.callModel。模型分最多 5 点，代码和步数各值 1 点。"],
 	["科考装备", "五米原则", "南极科考规定与企鹅栖息地保持五米距离。栖息地及周围八格都不能落脚，需要绕行。"]
 ]
 const SAVE := "user://progress.cfg"
@@ -87,24 +100,35 @@ var block_font_size := 16
 var drafts := {}
 var completed := {}
 var completed_by_mode: Array[Array] = [[], [], []]
-var course := 0
+var course := 1
 var chapter_slide := 0
 var revision := 0
-var best_stars := 1
-var stars_by_level := {}
+var energy_by_mode: Array[Dictionary] = [{}, {}, {}]
+var model_accuracy := {}
+var save_path := SAVE
+var active_level := {}
+var training_button: Button
+var save_warning := false
 var chapter := 0
 
 
 func _ready() -> void:
 	var settings := ConfigFile.new()
-	if settings.load(SAVE) == OK:
+	save_warning = FileAccess.file_exists(save_path) and settings.load(save_path) != OK
+	if not save_warning and FileAccess.file_exists(save_path):
 		for index in settings.get_value("journey", "completed", []):
 			completed[index] = true
 		for index in SAVE_KEYS.size():
 			var fallback := completed.keys() if index == 0 and not settings.has_section_key("journey", SAVE_KEYS[1]) else []
 			completed_by_mode[index] = settings.get_value("journey", SAVE_KEYS[index], fallback)
 		course = clampi(settings.get_value("journey", "course", 0), 0, COURSES.size() - 1)
-		stars_by_level = settings.get_value("journey", "stars", {})
+		var old_stars: Dictionary = settings.get_value("journey", "stars", {})
+		for mode in SAVE_KEYS.size():
+			energy_by_mode[mode] = settings.get_value("energy", SAVE_KEYS[mode], {})
+			for id: int in completed_by_mode[mode]:
+				if not energy_by_mode[mode].has(id):
+					energy_by_mode[mode][id] = 100 * clampi(int(old_stars.get(id, 1)), 1, 3)
+		model_accuracy = settings.get_value("ai", "accuracy", {})
 	show_landing()
 
 func show_landing() -> void:
@@ -190,18 +214,39 @@ func base(section: String) -> HBoxContainer:
 	progress_label = label(top, progress_text(), 16, MUTED)
 	return top
 
+func mode_total(mode: int) -> int:
+	var total := 0
+	for page in (IceChapter.CHAPTER_COUNT if mode == 1 else IceChapter.FIRST_AI):
+		total += IceChapter.chapter_level_count(page)
+	return total
+
+func mode_wins(mode: int) -> int:
+	var wins := 0
+	for id: int in completed_by_mode[mode]:
+		var page := IceChapter.chapter_of_id(id)
+		if page >= 0 and (mode == 1 or page < IceChapter.FIRST_AI):
+			wins += 1
+	return wins
+
 func progress_text() -> String:
-	var wins := completed_by_mode[course].size()
-	var total := LEVELS.size() - 1
-	for index in IceChapter.CHAPTER_COUNT:
-		total += IceChapter.chapter_level_count(index)
-	return "总关卡 %d/%d   能量 %d/%d" % [wins, total, wins * 3, total * 3]
+	var energy := 0
+	for id: int in completed_by_mode[course]:
+		var page := IceChapter.chapter_of_id(id)
+		if page >= 0 and (course == 1 or page < IceChapter.FIRST_AI):
+			energy += int(energy_by_mode[course].get(id, 100))
+	var total := mode_total(course)
+	var maximum := total * 3
+	if course == 1:
+		for index in range(IceChapter.FIRST_AI, IceChapter.CHAPTER_COUNT):
+			maximum += IceChapter.chapter_level_count(index) * 4
+	return "总关卡 %d/%d    能量 %s/%d" % [mode_wins(course), total, Rules.units(energy), maximum]
 
 func switch_course(index: int) -> void:
 	if is_instance_valid(editor):
 		remember()
 		editor = null
 	course = index
+	chapter_slide = 0
 	save_progress()
 	show_map()
 
@@ -232,10 +277,6 @@ func map_button(parent: Node, caption: String, action: Callable, fill: Color) ->
 	item.add_theme_stylebox_override("pressed", style(fill.darkened(0.12), 22, 10))
 	return item
 
-func shift_chapters(delta: int) -> void:
-	chapter_slide = clampi(chapter_slide + delta, 0, LEVELS.size() - 4)
-	show_map()
-
 const ISLAND_ACCENTS := [
 	Color("#91d5ff"), Color("#dab0ff"), Color("#a7e3b9"), Color("#ffc08e"),
 	Color("#9ce6bd"), Color("#7fe6e2"), Color("#d0b2ff")
@@ -244,7 +285,8 @@ func show_map() -> void:
 	if is_instance_valid(editor):
 		remember()
 	var top := base("探索地图")
-	page_background(COURSE_BACKGROUND)
+	var ai := chapter_slide == IceChapter.FIRST_AI
+	page_background(AI_BACKGROUND if ai else COURSE_BACKGROUND)
 	for child in top.get_children():
 		child.hide()
 	var header := panel(top, Color("#242740"), 8)
@@ -266,13 +308,15 @@ func show_map() -> void:
 	var intro := row(root_box)
 	var heading := column(intro, 4)
 	expand(heading)
-	var title := label(heading, "浮岛航线", 44, Color.WHITE)
+	var title := label(heading, "AI 探索" if ai else "浮岛航线", 40, Color.WHITE)
 	title.add_theme_color_override("font_shadow_color", Color("#263f73"))
 	title.add_theme_constant_override("shadow_offset_y", 3)
-	label(heading, "穿过七座浮岛，解锁新的编程本领。", 17, Color("#1d365e"))
+	var sub := label(heading, "标注样本、训练模型，再用 Python 完成巡航。" if ai else "选择一座岛，从本章第一个任务开始。", 17, Color.WHITE)
+	sub.add_theme_color_override("font_outline_color", Color("#213655"))
+	sub.add_theme_constant_override("outline_size", 4)
 	var badge := panel(intro, Color("#182743"), 12)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	progress_label = label(badge, progress_text(), 16, Color("#e4eeff"))
+	progress_label = label(badge, "存档读取失败，原文件已保留" if save_warning else progress_text(), 16, Color("#e4eeff"))
 	var space_above := Control.new()
 	space_above.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_box.add_child(space_above)
@@ -280,17 +324,17 @@ func show_map() -> void:
 	strip.add_theme_constant_override("separation", 14)
 	var previous := map_button(strip, ("‹" if OS.has_feature("web") else "❮"), shift_chapters.bind(-1), Color("#23273f"))
 	previous.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	previous.visible = not ai
 	previous.disabled = chapter_slide == 0
-	var course_wins := completed_by_mode[course]
-	for index in range(chapter_slide, mini(chapter_slide + 4, LEVELS.size())):
-		var level: Dictionary = LEVELS[index]
-		var accessible := index == 0 or course_wins.has(index - 1) or course_wins.has(index)
-		var is_next := accessible and not course_wins.has(index)
-		var hue: Color = Color("#ffce83") if is_next else ISLAND_ACCENTS[index]
-		var island_button := button(strip, "", show_ice_chapter if index == 0 else open_level.bind(index))
+	var end := IceChapter.CHAPTER_COUNT if ai else mini(chapter_slide + 4, IceChapter.FIRST_AI)
+	for index in range(chapter_slide, end):
+		var wins := chapter_completed(index)
+		var count := IceChapter.chapter_level_count(index)
+		var hue: Color = Color("#ffce83") if wins > 0 else ISLAND_ACCENTS[index % ISLAND_ACCENTS.size()]
+		var island_button := button(strip, "", open_chapter.bind(index))
+		island_button.name = "Chapter%d" % index
 		expand(island_button)
-		island_button.disabled = not accessible
-		island_button.tooltip_text = level.name if accessible else "完成上一座浮岛后解锁"
+		island_button.tooltip_text = "  /  ".join(IceChapter.chapter_sections(index))
 		var transparent := StyleBoxEmpty.new()
 		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
 			island_button.add_theme_stylebox_override(state, transparent)
@@ -302,26 +346,24 @@ func show_map() -> void:
 		island_button.custom_minimum_size.y = 356
 		var station := label(stack, "第 %02d 站" % (index + 1), 14, hue)
 		var island := CourseIsland.new()
-		island.variant_index = index
-		island.locked = not accessible
+		island.variant_index = index % CourseIsland.ART.size()
 		island.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		island.custom_minimum_size.y = 215
 		stack.add_child(island)
-		var title_label := label(stack, level.name, 25, Color.WHITE)
-		var skill := label(stack, level.skill, 15, Color("#e8f2ff"))
-		var status := "已探索" if course_wins.has(index) else ("进入岛屿" if accessible else "待解锁")
-		var status_label := label(stack, status, 14, hue)
+		var title_label := label(stack, IceChapter.chapter_title(index), 25, Color.WHITE)
+		var skill := label(stack, IceChapter.chapter_subtitle(index), 15, Color("#e8f2ff"))
+		var status_label := label(stack, "%s   %d / %d" % ["已完成" if wins == count else "学习进度", wins, count], 15, hue)
 		for caption in [station, title_label, skill, status_label]:
 			caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			caption.add_theme_color_override("font_outline_color", Color("#213655"))
 			caption.add_theme_constant_override("outline_size", 5)
-		if accessible:
-			island_button.focus_entered.connect(func(): title_label.modulate = Color("#ffce83"))
-			island_button.focus_exited.connect(func(): title_label.modulate = Color.WHITE)
+		island_button.mouse_entered.connect(func(): title_label.modulate = Color("#ffce83"))
+		island_button.mouse_exited.connect(func(): title_label.modulate = Color.WHITE)
 	var following := map_button(strip, ("›" if OS.has_feature("web") else "❯"), shift_chapters.bind(1), Color("#23273f"))
 	following.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	following.disabled = chapter_slide == LEVELS.size() - 4
+	following.visible = not ai
+	following.disabled = chapter_slide == IceChapter.FIRST_AI - 4
 	var space_below := Control.new()
 	space_below.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_box.add_child(space_below)
@@ -330,15 +372,12 @@ func show_map() -> void:
 	var start_space := Control.new()
 	expand(start_space)
 	footer.add_child(start_space)
-	map_button(footer, "AI 实验室", show_ai_course, Color("#398ccf"))
+	map_button(footer, "常规课程" if ai else "AI 课程 · Python", toggle_ai, Color("#398ccf")).name = "CourseToggle"
+	map_button(footer, "独立练习", show_practice, Color("#32486e"))
 	var end_space := Control.new()
 	expand(end_space)
 	footer.add_child(end_space)
-	var start := 1
-	while start < LEVELS.size() - 1 and course_wins.has(start):
-		start += 1
-	var resume := open_chapter.bind(chapter) if first_chapter_done() else open_chapter.bind(0)
-	map_button(footer, "开始学习" if course_wins.is_empty() else "继续学习", resume, Color("#a15719"))
+	map_button(footer, "开始学习" if mode_wins(course) == 0 else "继续学习", resume_route, Color("#a15719"))
 
 func chapter_completed(chapter_index: int) -> int:
 	var wins := 0
@@ -354,45 +393,194 @@ func next_chapter_level(chapter_index: int) -> int:
 			return number
 	return count
 
-## 第一章是否全部通过（用于解锁第二章）
-func first_chapter_done() -> bool:
-	return chapter_completed(0) == IceChapter.chapter_level_count(0)
+func shift_chapters(delta: int) -> void:
+	chapter_slide = clampi(chapter_slide + delta, 0, IceChapter.FIRST_AI - 4)
+	show_map()
 
-func chapter_unlocked(chapter_index: int) -> bool:
-	return chapter_index == 0 or first_chapter_done()
+func toggle_ai() -> void:
+	if chapter_slide == IceChapter.FIRST_AI:
+		chapter_slide = 0
+	else:
+		chapter_slide = IceChapter.FIRST_AI
+		course = 1
+		save_progress()
+	show_map()
+
+func show_practice() -> void:
+	var dialog := learning_dialog("独立练习 · 不计入章节进度", Vector2i(440, 430))
+	var list := column(dialog)
+	for id in range(1, LEVELS.size()):
+		button(list, "%s   ·   %s" % [LEVELS[id].name, LEVELS[id].skill], open_level.bind(id))
+	button(list, "灯塔观测   ·   数据标注", show_ai_course)
+	dialog.popup_centered()
+
+func resume_route() -> void:
+	var ai := chapter_slide == IceChapter.FIRST_AI
+	var end := IceChapter.CHAPTER_COUNT if ai else IceChapter.FIRST_AI
+	for page in range(IceChapter.FIRST_AI if ai else 0, end):
+		if chapter_completed(page) < IceChapter.chapter_level_count(page):
+			open_level(IceChapter.level_id(next_chapter_level(page), page))
+			return
+	open_chapter(end - 1)
 
 func open_chapter(chapter_index: int) -> void:
 	chapter = clampi(chapter_index, 0, IceChapter.CHAPTER_COUNT - 1)
+	if chapter >= IceChapter.FIRST_AI:
+		course = 1
+		chapter_slide = IceChapter.FIRST_AI
+	else:
+		chapter_slide = clampi(chapter - 1, 0, IceChapter.FIRST_AI - 4)
 	show_ice_chapter()
 
-func show_ice_chapter() -> void:
+func show_ice_chapter(section_index := -1) -> void:
 	if is_instance_valid(editor):
 		remember()
+	var sections := IceChapter.chapter_sections(chapter)
+	var counts := IceChapter.chapter_counts(chapter)
+	var next := next_chapter_level(chapter)
+	if section_index < 0 or section_index >= sections.size():
+		section_index = IceChapter.section_for(next, chapter).x
 	var title := IceChapter.chapter_title(chapter)
 	var top := base(title)
+	page_background(AI_BACKGROUND if chapter >= IceChapter.FIRST_AI else COURSE_BACKGROUND)
+	for child in top.get_children():
+		child.hide()
+	var bar := panel(top, Color("#192440"), 12)
+	expand(bar)
+	var nav := row(bar)
+	map_button(nav, "‹ 浮岛航线", show_map, Color("#344a73")).name = "BackToMap"
+	var picker := OptionButton.new()
+	picker.add_theme_font_size_override("font_size", 18)
+	for index in (IceChapter.CHAPTER_COUNT if course == 1 else IceChapter.FIRST_AI):
+		picker.add_item("%02d   %s" % [index + 1, IceChapter.chapter_title(index)])
+	picker.select(chapter)
+	picker.item_selected.connect(open_chapter)
+	nav.add_child(picker)
+	expand(label(nav, IceChapter.chapter_subtitle(chapter), 18, Color("#a6c9ff")))
+	var energy := 0
+	var count := IceChapter.chapter_level_count(chapter)
+	for n in range(1, count + 1):
+		energy += int(energy_by_mode[course].get(IceChapter.level_id(n, chapter), 0))
+	var maximum := count * (7 if chapter >= IceChapter.FIRST_AI else 3)
+	label(nav, "本章 %d/%d    能量 %s/%d" % [chapter_completed(chapter), count,
+		Rules.units(energy), maximum], 16, Color("#ffda92")).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if chapter == 0:
+		map_button(nav, "全景地图", show_panorama, Color("#4565a2"))
+	var content := row(root_box)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var rail := column(panel(content, Color("#172749f5"), 18), 12)
+	rail.get_parent().custom_minimum_size.x = 235
+	label(rail, "学习路线", 22, Color.WHITE)
+	var first := 1
+	var selected_first := 1
+	for section in sections.size():
+		var won := 0
+		var amount := int(counts[section])
+		for n in range(first, first + amount):
+			won += int(completed_by_mode[course].has(IceChapter.level_id(n, chapter)))
+		var active := section == section_index
+		if active:
+			selected_first = first
+		var tab := button(rail, "%s   %d/%d" % [sections[section], won, amount], show_ice_chapter.bind(section))
+		tab.name = "Section%d" % section
+		tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tab.add_theme_stylebox_override("normal", style(Color("#3973d4") if active else Color("#29416a"), 10, 13))
+		tab.add_theme_stylebox_override("hover", style(Color("#456db0"), 10, 13))
+		tab.add_theme_color_override("font_color", Color.WHITE)
+		tab.add_theme_color_override("font_hover_color", Color.WHITE)
+		first += amount
+	var island := CourseIsland.new()
+	island.variant_index = chapter % CourseIsland.ART.size()
+	island.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	island.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rail.add_child(island)
+	map_button(rail, "继续学习  ·  %02d" % next, open_level.bind(IceChapter.level_id(next, chapter)), Color("#af611f"))
+	var card := panel(content, Color("#152746f5"), 20)
+	expand(card)
+	var main := column(card, 14)
+	var header := row(main)
+	expand(label(header, sections[section_index], 24, Color.WHITE))
+	label(header, "绿色起点    金色终点    紫色晶体", 14, Color("#bdd0eb"))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	expand(grid)
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(grid)
+	var preview_title: Label
+	var preview_task: Label
+	var preview_metrics: Label
+	var diagram: Control
+	if counts[section_index] <= 10:
+		# 短小节在选关时就能看到完整题干。悬停或键盘聚焦切换预览。
+		var details := panel(main, Color("#20385b"), 24)
+		details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		details.size_flags_stretch_ratio = 1.2 if counts[section_index] <= 5 else 0.7
+		var info := row(details)
+		diagram = LevelPreview.new(IceChapter.build_id(IceChapter.level_id(selected_first, chapter)))
+		diagram.custom_minimum_size = Vector2(196, 110)
+		info.add_child(diagram)
+		var description := column(info, 12)
+		description.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		expand(description)
+		preview_title = label(description, "", 21, Color("#ffcf87"))
+		preview_task = label(description, "", 17, Color("#e7f1ff"))
+		preview_task.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		preview_metrics = label(description, "", 15, Color("#9bcaff"))
+	var focus_tile: Button
+	for n in range(selected_first, selected_first + int(counts[section_index])):
+		var id := IceChapter.level_id(n, chapter)
+		var lesson := IceChapter.build_id(id)
+		var won := completed_by_mode[course].has(id)
+		var available := won or n <= next
+		var tile := button(grid, "", open_level.bind(id))
+		expand(tile)
+		tile.name = "Level%d" % id
+		tile.disabled = not available
+		tile.custom_minimum_size = Vector2(94, 116)
+		tile.tooltip_text = "%s\n%s" % [lesson.name, lesson.task] if available else "完成上一关后解锁"
+		var fill := Color("#20695f") if won else Color("#375fa5")
+		tile.add_theme_stylebox_override("normal", style(fill, 14))
+		tile.add_theme_stylebox_override("hover", style(fill.lightened(0.12), 14))
+		tile.add_theme_stylebox_override("disabled", style(Color("#263957"), 14))
+		var inner := column(tile, 2)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 9)
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var state := "能量 " + Rules.units(energy_by_mode[course].get(id, 0)) if won else ("开始" if available else "待解锁")
+		var number := label(inner, "%02d   %s" % [n, state], 14, Color("#ffdd91") if available else Color("#a8b9d7"))
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		inner.add_child(LevelPreview.new(lesson))
+		var name_tag := label(inner, lesson.name, 14, Color.WHITE if available else Color("#a6b7d1"))
+		name_tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if diagram:
+			var update_preview := func():
+				preview_title.text = "%02d   %s   ·   %s" % [n, lesson.name, lesson.skill]
+				preview_task.text = lesson.task
+				preview_metrics.text = "代码目标 %d 行    步数目标 %d    %s" % [
+					lesson.code_target, lesson.step_target, state]
+				diagram.level = lesson
+				diagram.queue_redraw()
+			tile.mouse_entered.connect(update_preview)
+			tile.focus_entered.connect(update_preview)
+			if n == selected_first or n == next:
+				update_preview.call()
+		if n == next:
+			focus_tile = tile
+	if focus_tile:
+		scroll.ensure_control_visible.call_deferred(focus_tile)
+
+func show_panorama() -> void:
+	var top := base("南极科考")
 	get_child(0).color = Color("#152743")
 	for child in top.get_children():
 		child.hide()
-	map_button(top, "‹ 浮岛航线", show_map, Color("#253b5e"))
-	var heading := column(top, 2)
-	expand(heading)
-	label(heading, title, 29, Color.WHITE)
-	label(heading, IceChapter.chapter_subtitle(chapter), 14, Color("#9fc0e8"))
-	# 章节切换标签
-	var tabs := row(top)
-	tabs.add_theme_constant_override("separation", 8)
-	for index in IceChapter.CHAPTER_COUNT:
-		var unlocked := chapter_unlocked(index)
-		var active := index == chapter
-		var fill := Color("#3f74d8") if active else Color("#24375c")
-		var tab := map_button(tabs, "%s 第%d章" % ["●" if active else "○", index + 1], open_chapter.bind(index), fill)
-		tab.disabled = not unlocked
-		tab.tooltip_text = "" if unlocked else "完成第一章后解锁"
-	var count := IceChapter.chapter_level_count(chapter)
-	var wins := chapter_completed(chapter)
-	var badge := label(top, "本章 %d / %d    能量 %d / %d" % [wins, count, wins * 3, count * 3], 16, Color("#ffce83"))
-	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-
+	map_button(top, "‹ 章节选关", show_ice_chapter, Color("#253b5e"))
+	label(top, "南极科考   /   全景地图", 23, Color.WHITE)
 	var scroll := IceExpeditionScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -492,12 +680,16 @@ func show_ice_chapter() -> void:
 func show_ice_levels(section: int, first: int) -> void:
 	var sections: Array = IceChapter.chapter_sections(chapter)
 	var counts: Array = IceChapter.chapter_counts(chapter)
-	var dialog := learning_dialog(sections[section], Vector2i(620, 300))
+	var dialog := learning_dialog(sections[section], Vector2i(760, 430))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dialog.add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
-	dialog.add_child(grid)
+	scroll.add_child(grid)
+	expand(grid)
 	var first_unfinished := next_chapter_level(chapter)
 	for ordinal in counts[section]:
 		var number: int = first + ordinal
@@ -509,15 +701,21 @@ func show_ice_levels(section: int, first: int) -> void:
 			open_level(id)
 		, Color("#245c63") if won else Color("#344e7a"))
 		expand(choice)
+		choice.clip_text = true
+		choice.tooltip_text = choice.text
 		choice.disabled = not won and number > first_unfinished
+		if id == level_index:
+			scroll.ensure_control_visible.call_deferred(choice)
 	dialog.popup_centered()
 
 func level_data(index: int) -> Dictionary:
-	if index >= IceChapter.CRISIS_BASE_ID:
-		return IceChapter.build_id(index)
-	if index >= IceChapter.FIRST_NEW_ID:
-		return IceChapter.build_id(index)
-	return LEVELS[index]
+	if index > 0 and index < LEVELS.size():
+		var practice: Dictionary = LEVELS[index].duplicate()
+		practice["answer"] = ANSWERS[index]
+		practice["code_target"] = [0, 4, 5, 3, 7, 6, 8][index]
+		practice["step_target"] = [0, 5, 4, 6, 10, 5, 16][index]
+		return practice
+	return IceChapter.build_id(index)
 
 func show_ai_course() -> void:
 	var top := base("AI 章节")
@@ -564,12 +762,14 @@ func show_ai_course() -> void:
 		summary.text = "正确 %d/%d" % [accuracy, records.size()]
 		if accuracy == records.size():
 			var settings := ConfigFile.new()
-			settings.load(SAVE)
+			if FileAccess.file_exists(save_path) and settings.load(save_path) != OK:
+				summary.text += " · 存档读取失败，原文件已保留"
+				return
 			settings.set_value("ai", "labeling_completed", true)
-			summary.text += " · 已完成数据标注" if settings.save(SAVE) == OK else " · 本地进度写入失败"
+			summary.text += " · 已完成数据标注" if write_settings(settings) else " · 本地进度写入失败"
 	, true)
 	var settings := ConfigFile.new()
-	if settings.load(SAVE) == OK and settings.get_value("ai", "labeling_completed", false):
+	if settings.load(save_path) == OK and settings.get_value("ai", "labeling_completed", false):
 		summary.text = "已完成数据标注，可再次练习。"
 
 func learning_dialog(title: String, size: Vector2i) -> ConfirmationDialog:
@@ -593,7 +793,7 @@ func open_guide() -> void:
 	language.select(course)
 	selectors.add_child(language)
 	var category := OptionButton.new()
-	for title in ["全部", "基础操作", "程序结构", "路径规划", "科考装备"]:
+	for title in ["全部", "基础操作", "程序结构", "路径规划", "科考装备", "编程进阶", "AI 实验室"]:
 		category.add_item(title)
 	selectors.add_child(category)
 	var layout := row(body)
@@ -648,8 +848,8 @@ func open_achievements() -> void:
 	for index in completed_by_mode.size():
 		var overview := column(modes)
 		overview.name = COURSES[index]
-		var wins := completed_by_mode[index].size()
-		var total_levels := LEVELS.size() + IceChapter.LEVEL_COUNT - 1
+		var wins := mode_wins(index)
+		var total_levels := mode_total(index)
 		var unlocked := int(wins >= 1) + int(wins >= 3) + int(wins >= total_levels)
 		label(overview, "达成成就  %d / 3" % unlocked, 18, Color.WHITE)
 		for achievement in [["初次航行", 1], ["稳定巡航", 3], ["航线全通", total_levels]]:
@@ -663,7 +863,13 @@ func open_level(index: int) -> void:
 		remember()
 	level_index = index
 	chapter = IceChapter.chapter_of_id(index)
-	var level := level_data(index)
+	active_level = level_data(index)
+	var level := active_level
+	if chapter >= IceChapter.FIRST_AI:
+		course = 1
+		chapter_slide = IceChapter.FIRST_AI
+	elif chapter >= 0 and (chapter < chapter_slide or chapter >= chapter_slide + 4):
+		chapter_slide = clampi(chapter, 0, IceChapter.FIRST_AI - 4)
 	var chapter_number := IceChapter.level_number(index)
 	var top := base(COURSES[course] + "训练区")
 	get_child(0).color = Color("#1a1c30")
@@ -672,18 +878,25 @@ func open_level(index: int) -> void:
 	progress_label.add_theme_color_override("font_color", Color("#d4def7"))
 	button(top, "知识库", open_guide)
 	if chapter_number > 0:
-		var section := IceChapter.section_for(chapter_number)
+		var section := IceChapter.section_for(chapter_number, chapter)
 		button(top, "关卡 %d/%d" % [chapter_number - section.y + 1,
 			IceChapter.chapter_counts(chapter)[section.x]],
 			show_ice_levels.bind(section.x, section.y))
-		button(top, "返回章节", show_ice_chapter)
+		button(top, "返回章节", show_ice_chapter.bind(section.x)).name = "BackToChapter"
 	else:
 		button(top, "返回地图", show_map)
 	var header := row(root_box)
 	var briefing := column(header, 3)
 	expand(briefing)
-	label(briefing, "%02d  %s" % [chapter_number if chapter_number > 0 else index + 1, IceChapter.location_name_id(index) if chapter_number > 0 else level.name], 28, Color.WHITE)
-	label(briefing, level.task, 17, Color("#c8d3ed"))
+	var subtitle := IceChapter.chapter_title(chapter) if chapter >= 0 else "独立练习"
+	label(briefing, "%s  /  %02d  %s   ·   %s" % [subtitle, chapter_number if chapter_number > 0 else index, level.name, level.skill], 23, Color.WHITE)
+	var task_text := String(level.task)
+	if level.get("auto_collect", false) and not "自动" in task_text:
+		task_text += "  经过晶体会自动拾取。"
+	var task := label(briefing, task_text, 16, Color("#c8d3ed"))
+	task.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if level.has("model_name"):
+		training_button = map_button(header, model_caption(), open_lab, Color("#276ea1"))
 	var layout := row(root_box)
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var left_panel := panel(layout, Color.WHITE, 14)
@@ -710,6 +923,8 @@ func open_level(index: int) -> void:
 	frame.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			board.orbit(event.relative.x)
+		elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			board.zoom(0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1)
 	)
 	viewport = SubViewport.new()
 	viewport.own_world_3d = true
@@ -717,14 +932,14 @@ func open_level(index: int) -> void:
 	viewport.msaa_3d = Viewport.MSAA_2X
 	frame.add_child(viewport)
 	reset_board()
-	update_metrics(0, 0, 0, board.gems.size())
-	status = label(left, "等待运行", 16, TEAL)
+	update_metrics(0, 0, 0, task_count())
+	status = label(left, "先在 AI 实验室训练，准确率达到 60% 后在终点调用模型。" if level.has("model_name") else "拖动旋转场景，滚轮缩放。", 15, TEAL)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var board_actions := row(left)
-	button(board_actions, "重置场景", reset_run)
-	button(board_actions, "提示", func(): status.text = level.hint)
+	button(board_actions, "重置", reset_run)
+	button(board_actions, "提示", func(): show_result_help("本关提示", level.hint))
 	playback_speed = OptionButton.new()
-	for multiplier in [1, 2, 4]:
+	for multiplier in [1, 2, 4, 8, 16]:
 		playback_speed.add_item("%d×" % multiplier, multiplier)
 	board_actions.add_child(playback_speed)
 	var next_action := show_map
@@ -732,9 +947,16 @@ func open_level(index: int) -> void:
 	if chapter_number > 0:
 		next_action = show_ice_chapter
 		next_caption = "返回章节"
-		if chapter_number < IceChapter.chapter_level_count(chapter):
+		var pending := next_chapter_level(chapter)
+		if pending < chapter_number:
+			next_action = open_level.bind(IceChapter.level_id(pending, chapter))
+			next_caption = "继续学习"
+		elif chapter_number < IceChapter.chapter_level_count(chapter):
 			next_action = open_level.bind(IceChapter.level_id(chapter_number + 1, chapter))
 			next_caption = "下一关"
+		elif chapter + 1 < (IceChapter.CHAPTER_COUNT if course == 1 else IceChapter.FIRST_AI):
+			next_action = open_chapter.bind(chapter + 1)
+			next_caption = "下一章"
 	elif index + 1 < LEVELS.size():
 		next_action = open_level.bind(index + 1)
 		next_caption = "下一关"
@@ -862,33 +1084,69 @@ func open_level(index: int) -> void:
 	button(code_tools, "⊕", zoom_code.bind(2)).tooltip_text = "放大"
 	button(code_tools, "⊖", zoom_code.bind(-2)).tooltip_text = "缩小"
 	button(code_tools, "◎", zoom_code.bind(0)).tooltip_text = "恢复缩放"
+	if course == 1 and level.has("starter"):
+		button(code_tools, "还原题目", func():
+			if editor.editable:
+				editor.select_all()
+				editor.insert_text_at_caret(initial_code())
+				focus_exercise()
+		).tooltip_text = "恢复初始代码，可撤销"
 	button(code_tools, "复制", func(): DisplayServer.clipboard_set(editor.text)).tooltip_text = "复制代码"
 	var library := column(panel(python, Color("#242e4b"), 10), 7)
-	label(library, "Coder   ·   指令与例子", 15, Color("#9dbcf8"))
+	var palette := row(library)
+	expand(label(palette, "指令与示例", 15, Color("#9dbcf8")))
+	if course == 1 and "___" in String(level.get("starter", "")):
+		button(palette, "定位填空", func():
+			editor.grab_focus()
+			focus_exercise()
+		).tooltip_text = "选中第一处尚未完成的空白"
 	var snippets := row(library)
 	var examples := MenuButton.new()
-	examples.text = "语法例子 ▼" if OS.has_feature("web") else "语法例子 ▾"
-	for example in ["整数变量", "for 循环", "if / else 分支"]:
+	examples.text = "语法示例 ▼"
+	var topics := ["整数变量", "for 循环", "if / else 分支"]
+	if course != 2:
+		topics.append_array(["定义函数", "遍历列表", "递归调用", "while 循环"])
+	for example in topics:
 		examples.get_popup().add_item(example)
 	examples.get_popup().id_pressed.connect(func(id: int): insert_snippet(language_example(id)))
 	snippets.add_child(examples)
-	# C++ 模式不支持科考装备指令，只列出通用指令
-	var robot_commands: Array[String] = ["coder.forward(1)", "left()", "right()", "collect()"]
-	var names: Array[String] = ["前进 1 步", "左转", "右转", "收集"]
-	if course != 2:
-		robot_commands.append_array(["jump()", "feed()", "snap()", "board()", "disembark()", "vehicle_forward(1)"])
-		names.append_array(["跳跃", "喂食", "拍照", "登乘雪橇", "下橇", "驾驶前进"])
-	for command_index in robot_commands.size():
-		var command := robot_commands[command_index] + (";" if course == 2 else "")
-		var tile := map_button(snippets, names[command_index], insert_snippet.bind(command), Color("#405d9c"))
+	var ai := level.has("model_name")
+	var prefix := "car0." if ai else ""
+	var commands_menu := MenuButton.new()
+	commands_menu.text = "更多指令 ▼"
+	var examples_by_name := {
+		"后退": "coder.backward(1)", "跳跃": "jump()", "喂食": "feed()", "拍照": "snap()",
+		"登乘": "board()", "下橇": "disembark()", "驾驶前进": "vehicle_forward(1)",
+		"驾驶左转": "vehicle_left()", "驾驶右转": "vehicle_right()"
+	}
+	var suffix := ";" if course == 2 else ""
+	for action: String in examples_by_name:
+		commands_menu.get_popup().add_item(action)
+	commands_menu.get_popup().id_pressed.connect(func(id: int):
+		var key := commands_menu.get_popup().get_item_text(id)
+		insert_snippet(examples_by_name[key] + suffix)
+	)
+	snippets.add_child(commands_menu)
+	var shortcuts := {
+		"前进": "car0.forward(1)" if ai else "coder.forward(1)",
+		"左转": prefix + "left()", "右转": prefix + "right()",
+	}
+	if ai:
+		shortcuts["调用模型"] = "car0.callModel('%s')" % level.model_name
+	else:
+		shortcuts["收集"] = "collect()"
+	for action: String in shortcuts:
+		var command := String(shortcuts[action]) + suffix
+		var tile := map_button(snippets, action, insert_snippet.bind(command), Color("#405d9c"))
 		tile.tooltip_text = command
 	if course == 1:
 		var block_draft: Dictionary = drafts.get(Vector2i(0, level_index), {})
 		var toolbar_import := button(code_tools, "导入积木", func():
 			if editor.editable:
-				editor.text = "\n".join(block_draft.get("blocks", []))
+				editor.select_all()
+				editor.insert_text_at_caret("\n".join(block_draft.get("blocks", [])))
 		)
-		toolbar_import.disabled = block_draft.is_empty()
+		toolbar_import.disabled = block_draft.get("blocks", []).is_empty()
 	var output := column(panel(python, Color("#1e263e"), 10), 4)
 	label(output, "终端", 15, Color("#e2eaff"))
 	var log_scroll := ScrollContainer.new()
@@ -903,18 +1161,47 @@ func open_level(index: int) -> void:
 	blocks.assign(draft.get("blocks", []))
 	block_history.assign(draft.get("history", [blocks.duplicate()]))
 	block_history_index = draft.get("history_index", 0)
-	editor.text = draft.get("code", "")
+	editor.text = draft.get("code", initial_code())
+	focus_exercise()
 	tabs.set_tab_hidden(1 if course == 0 else 0, true)
 	tabs.current_tab = 0 if course == 0 else 1
 	tabs.tabs_visible = false
 	refresh_blocks()
 	run_button = map_button(board_actions, "▶  运行程序", run_program, Color("#c56d25"))
 
+func initial_code() -> String:
+	if course != 1:
+		return ""
+	var starter := String(active_level.get("starter", ""))
+	if active_level.has("model_name"):
+		starter = starter.replace("\ncar0.callModel", "\n\ncar0.callModel")
+	return starter
+
+func focus_exercise() -> void:
+	for i in editor.get_line_count():
+		var line := editor.get_line(i)
+		if line.strip_edges().begins_with("#"):
+			continue
+		var blank := line.find("___")
+		if blank >= 0:
+			editor.set_caret_line(i)
+			editor.set_caret_column(blank + 3)
+			editor.select(i, blank, i, blank + 3)
+			editor.center_viewport_to_caret()
+			return
+		if active_level.has("model_name") and line.begins_with("car0.callModel"):
+			editor.set_caret_line(maxi(0, i - 1))
+			editor.set_caret_column(editor.get_line(maxi(0, i - 1)).length())
+			return
+	editor.set_caret_line(editor.get_line_count() - 1)
+	editor.set_caret_column(editor.get_line(editor.get_caret_line()).length())
+
 func make_code_highlighter() -> CodeHighlighter:
 	var syntax := CodeHighlighter.new()
-	for keyword in ["for", "if", "else", "range", "int"]:
+	syntax.add_keyword_color("___", Color("#ffc35d"))
+	for keyword in ["for", "if", "else", "elif", "range", "int", "in", "while", "break", "def", "return", "and", "or", "not", "True", "False"]:
 		syntax.add_keyword_color(keyword, Color("#dd9dff"))
-	for command in ["coder", "forward", "left", "right", "collect", "can_move", "on_crystal"]:
+	for command in ["coder", "car0", "callModel", "forward", "backward", "left", "right", "collect", "can_move", "on_crystal", "len", "append", "at_goal"]:
 		syntax.add_keyword_color(command, Color("#89dfff"))
 	syntax.number_color = Color("#ffd388")
 	syntax.symbol_color = Color("#a8c0ff")
@@ -931,14 +1218,28 @@ func language_example(index: int) -> String:
 	return [
 		"steps = 2\ncoder.forward(steps)",
 		"for i in range(2):\n    coder.forward(1)",
-		"if can_move():\n    coder.forward(1)\nelse:\n    right()"
+		"if can_move():\n    coder.forward(1)\nelse:\n    right()",
+		"def travel(n):\n    coder.forward(n)\ntravel(2)",
+		"route = [1, 2, 3]\nfor n in route:\n    coder.forward(n)\n    right()",
+		"def walk(n):\n    if n > 0:\n        move()\n        walk(n - 1)\nwalk(3)",
+		"while can_move():\n    move()"
 	][index]
 
 func insert_snippet(source: String) -> void:
 	if not editor.editable:
 		return
 	editor.grab_focus()
+	if editor.has_selection() and editor.get_selected_text() == "___":
+		editor.insert_text_at_caret(source)
+		return
+	if source.begins_with("car0.callModel") and source in editor.text:
+		show_run_status("模型调用已经在程序中，移动指令要放在调用前。")
+		return
 	var line := editor.get_line(editor.get_caret_line())
+	if line.begins_with("car0.callModel") and not source.begins_with("car0.callModel"):
+		editor.set_caret_column(0)
+		editor.insert_text_at_caret(source + "\n")
+		return
 	var indentation := " ".repeat(line.length() - line.strip_edges(true, false).length())
 	if not line.strip_edges().is_empty():
 		editor.set_caret_column(line.length())
@@ -967,7 +1268,7 @@ func log_step(step: String, step_number: int) -> void:
 		"jump()": "跳跃越过裂缝", "feed()": "喂食企鹅", "snap()": "拍照记录",
 		"board()": "登乘雪橇", "disembark()": "下橇",
 		"vehicle_forward()": "驾驶雪橇前进", "vehicle_left()": "雪橇左转",
-		"vehicle_right()": "雪橇右转",
+		"vehicle_right()": "雪橇右转", "model()": "调用模型", "backward()": "后退 1 步",
 	}
 	var description: String = labels.get(step, step)
 	if execution_log.size() == 3:
@@ -1017,6 +1318,8 @@ func restore_blocks(offset: int) -> void:
 func clear_blocks() -> void:
 	if block_list.locked:
 		return
+	block_indent.value = 0
+	block_list.scroll_y = 0
 	if not blocks.is_empty():
 		blocks.clear()
 		record_blocks()
@@ -1116,13 +1419,22 @@ func reset_board() -> void:
 		board.queue_free()
 	board = Board.new()
 	viewport.add_child(board)
-	board.build(level_data(level_index), 0 if IceChapter.level_number(level_index) > 0 else level_index)
+	board.build(active_level, chapter if chapter >= 0 else level_index)
+
+func task_count() -> int:
+	# 金色信标始终是一项目标。
+	return (1 + board.gems.size() + board.markers.size() + int(active_level.has("model_name"))
+		+ int(active_level.get("feed_target", 0)) + int(active_level.get("snap_target", 0))
+		+ int(active_level.get("vehicle_target", 0)) + int(active_level.get("stop_target", 0)))
 
 func update_metrics(collected: int, code_lines: int, moves: int, total_gems: int) -> void:
-	run_metrics.text = "道具 %d/%d   代码 %d   步数 %d" % [collected, total_gems, code_lines, moves]
+	run_metrics.text = "任务 %d/%d   代码 %d/%d   步数 %d/%d" % [
+		collected, total_gems, code_lines, active_level.code_target, moves, active_level.step_target]
 
 func set_execution_locked(locked: bool) -> void:
 	run_button.disabled = locked
+	if active_level.has("model_name"):
+		training_button.disabled = locked
 	block_list.locked = locked
 	editor.editable = not locked
 
@@ -1133,7 +1445,7 @@ func reset_run() -> void:
 	next_button.visible = false
 	execution_log.clear()
 	show_run_status("等待运行")
-	update_metrics(0, 0, 0, board.gems.size())
+	update_metrics(0, 0, 0, task_count())
 
 func run_program() -> void:
 	var source := "\n".join(blocks) if course == 0 else editor.text
@@ -1143,6 +1455,13 @@ func run_program() -> void:
 		if not line.get_slice(comment, 0).strip_edges().is_empty():
 			has_instruction = true
 			break
+	if course == 1:
+		for line in source.split("\n"):
+			if "___" in line.get_slice("#", 0):
+				focus_exercise()
+				editor.grab_focus()
+				show_run_status("请先把选中的空白替换为代码。")
+				return
 	if not has_instruction:
 		var notice := AcceptDialog.new()
 		notice.title = "提示"
@@ -1164,50 +1483,63 @@ func run_program() -> void:
 			set_execution_locked(false)
 			return
 		source = translated.source
-	var level_entry := level_data(level_index)
+	var accuracy := int(model_accuracy.get(level_index, 0))
+	var ai := active_level.has("model_name")
+	if ai and accuracy < 60:
+		show_run_status("先在 AI 实验室完成标注和训练，达到 60% 后应用模型。")
+		set_execution_locked(false)
+		open_lab()
+		return
 	program.run(source, board.tiles, board.gems, board.animals, board.vehicle_cell,
-		{"start": board.start_cell, "vehicle_tiles": board.vehicle_tiles})
-	var total_gems: int = board.gems.size()
+		Rules.features(active_level, board.start_cell, board.vehicle_tiles, accuracy))
+	var total := task_count()
+	var items: int = board.gems.size() + board.markers.size()
 	var moves := 0
-	update_metrics(0, program.rows.size(), moves, total_gems)
+	var lines := program.rows.size()
+	update_metrics(0, lines, moves, total)
 	var executed := 0
+	var actions := {"model()": int(ai), "feed()": active_level.get("feed_target", 0),
+		"snap()": active_level.get("snap_target", 0), "disembark()": active_level.get("stop_target", 0)}
+	var done := 0
+	var used := {}
 	for step: String in program.steps:
 		executed += 1
 		log_step(step, executed)
 		status.text = "正在执行  " + step
-		var before: Vector2i = board.robot_position
 		var speed := float(playback_speed.get_selected_id())
 		board.animate(step, speed)
 		while revision == current and board.is_acting:
 			await get_tree().process_frame
 		if revision != current:
 			return
-		if before != board.robot_position:
+		if step in ["move()", "backward()", "left()", "right()", "vehicle_left()", "vehicle_right()", "jump()"]:
 			moves += 1
-		update_metrics(total_gems - board.gems.size(), program.rows.size(), moves, total_gems)
+		if actions.get(step, 0) > 0:
+			actions[step] -= 1
+			done += 1
+		if step == "vehicle_forward()" and is_instance_valid(board.current_sled):
+			used[board.current_sled.get_instance_id()] = true
+		var count: int = items - board.gems.size() - board.markers.size() + done + used.size()
+		update_metrics(count + int(board.robot_position == active_level.goal), lines, moves, total)
 	set_execution_locked(false)
-	var collected: int = total_gems - program.gems.size()
-	var failure: String = program.error
-	if failure.is_empty() and not program.gems.is_empty():
-		failure = "未完成收集任务哦~"
-	if failure.is_empty() and program.fed < int(level_entry.get("feed_target", 0)):
-		failure = "还有企鹅没喂饱哦~"
-	if failure.is_empty() and program.photographed < int(level_entry.get("snap_target", 0)):
-		failure = "还有科考照片没拍哦~"
-	if failure.is_empty() and program.position != level_entry.goal:
-		failure = "还没有到达目标哦~"
+	moves = program.metric_moves()
+	var collected: int = (items - program.gems.size() - board.markers.size() + done
+		+ program.vehicles_used.size() + int(program.position == active_level.goal))
+	update_metrics(collected, lines, moves, total)
+	var failure := Rules.failure(active_level, program)
 	if not failure.is_empty():
 		show_run_status(failure)
-		show_result(false, failure, collected, total_gems, program.rows.size(), moves)
+		show_result(false, failure, collected, total, lines, moves)
 		return
 	completed[level_index] = true
 	if not completed_by_mode[course].has(level_index):
 		completed_by_mode[course].append(level_index)
+	var earned := Rules.energy(active_level, lines, moves, accuracy)
+	energy_by_mode[course][level_index] = maxi(earned, energy_by_mode[course].get(level_index, 0))
 	progress_label.text = progress_text()
 	var saved := save_progress()
 	set_execution_locked(true)
-	var celebration_speed := float(playback_speed.get_selected_id())
-	board.celebrate(celebration_speed)
+	board.celebrate(float(playback_speed.get_selected_id()))
 	while revision == current and board.is_acting:
 		await get_tree().process_frame
 	if revision != current:
@@ -1215,33 +1547,43 @@ func run_program() -> void:
 	set_execution_locked(false)
 	show_run_status("挑战完成！" if saved else "挑战完成！本地进度写入失败。")
 	next_button.visible = true
-	show_result(true, "", collected, total_gems, program.rows.size(), moves)
+	show_result(true, "", collected, total, lines, moves)
 
-func show_result(success: bool, detail: String, collected: int, total_gems: int, code_lines: int, moves: int) -> void:
+func model_caption() -> String:
+	var accuracy := int(model_accuracy.get(level_index, 0))
+	return "AI 实验室   ·   %d%%" % accuracy if accuracy >= 60 else "AI 实验室   ·   开始训练"
+
+func open_lab() -> void:
+	if has_node("TrainingLab"):
+		return
+	var lab := AILab.new()
+	lab.name = "TrainingLab"
+	add_child(lab)
+	lab.trained.connect(func(accuracy: int):
+		model_accuracy[level_index] = clampi(accuracy, 0, 100)
+		training_button.text = model_caption()
+		var message := "已应用 %s，准确率 %d%%。抵达终点后调用模型。" % [active_level.model_name, accuracy]
+		if not save_progress():
+			message += " 本地进度写入失败。"
+		show_run_status(message)
+	)
+	lab.setup(active_level)
+
+func show_result(success: bool, detail: String, collected: int, total: int, code_lines: int, moves: int) -> void:
 	var result := RunResult.new()
 	result.name = "SuccessOverlay" if success else "FailureOverlay"
 	add_child(result)
-	var level := level_data(level_index)
-	var custom := level_index >= IceChapter.FIRST_NEW_ID
-	var code_target: int = int(level.code_target) if custom else [2, 4, 5, 3, 7, 6, 8][level_index]
-	var step_target: int = int(level.step_target) if custom else [3, 4, 4, 6, 8, 4, 13][level_index]
-	var code_count := code_lines + int(course == 0)
-	# 三星评价（对齐官方规则）：
-	#   1 星 完成任务；2 星 代码行数达标；3 星 步数也达标
-	var stars := 1
-	if code_count <= code_target:
-		stars += 1
-	if moves <= step_target:
-		stars += 1
-	if success:
-		best_stars = maxi(best_stars, stars)
-		stars_by_level[level_index] = best_stars
+	var level := active_level
+	var stars := Rules.stars(level, code_lines, moves)
+	var accuracy := int(model_accuracy.get(level_index, 0))
+	var earned := Rules.energy(level, code_lines, moves, accuracy)
 	var metrics: Array[String] = [
-		"道具 %d/%d" % [collected, total_gems],
-		"代码 %d/%d" % [code_count, code_target],
-		"步数 %d/%d" % [moves, step_target]
+		"准确率 %d%%" % accuracy if level.has("model_name") else "任务 %d/%d" % [collected, total],
+		"代码 %d/%d" % [code_lines, level.code_target],
+		"步数 %d/%d" % [moves, level.step_target]
 	]
-	result.show_result(success, detail, metrics, level.skill, next_button.text, stars if success else 0)
+	var score := "能量 %s / %d" % [Rules.units(earned), 7 if level.has("model_name") else 3]
+	result.show_result(success, detail, metrics, level.skill, next_button.text, stars if success else 0, score, level_index == 2)
 	result.edit_requested.connect(func():
 		remove_child(result)
 		result.queue_free()
@@ -1250,14 +1592,20 @@ func show_result(success: bool, detail: String, collected: int, total_gems: int,
 		else:
 			editor.grab_focus()
 	)
-	result.next_requested.connect(func(): next_button.pressed.emit())
+	if success:
+		result.next_requested.connect(func(): next_button.pressed.emit())
 	result.guide_requested.connect(open_guide)
-	result.answer_requested.connect(func(): show_result_help("参考答案", level.answer if custom else ANSWERS[level_index]))
+	result.answer_requested.connect(func():
+		var answer := String(level.answer)
+		if level.has("source") and not String(level.source) in answer:
+			answer += "\n\nPython 参考程序\n\n" + String(level.source)
+		show_result_help("参考答案", answer)
+	)
 	result.video_requested.connect(open_result_video)
 
 func open_result_video() -> void:
 	if level_index != 2:
-		show_result_help("教学视频", "这个本地关卡暂无教学视频。可通过知识库查看操作说明。")
+		show_result_help("本关提示", active_level.hint)
 		return
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.open('crystal-collection.mp4', '_blank', 'noopener')", true)
@@ -1266,17 +1614,33 @@ func open_result_video() -> void:
 		show_result_help("教学视频", "无法打开本地演示视频。")
 
 func show_result_help(title: String, description: String) -> void:
-	var help := learning_dialog(title, Vector2i(370, 145))
-	var copy := label(help, description, 16, Color.WHITE)
-	copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var help := learning_dialog(title, Vector2i(580, 380))
+	var copy := TextEdit.new()
+	copy.editable = false
+	copy.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	copy.text = description
+	copy.add_theme_font_size_override("font_size", 17)
+	help.add_child(copy)
 	help.popup_centered()
 
 func save_progress() -> bool:
 	var settings := ConfigFile.new()
-	settings.load(SAVE)
+	if FileAccess.file_exists(save_path) and settings.load(save_path) != OK:
+		save_warning = true
+		return false
 	settings.set_value("journey", "completed", completed.keys())
 	for index in SAVE_KEYS.size():
 		settings.set_value("journey", SAVE_KEYS[index], completed_by_mode[index])
 	settings.set_value("journey", "course", course)
-	settings.set_value("journey", "stars", stars_by_level)
-	return settings.save(SAVE) == OK
+	for mode in SAVE_KEYS.size():
+		settings.set_value("energy", SAVE_KEYS[mode], energy_by_mode[mode])
+	settings.set_value("ai", "accuracy", model_accuracy)
+	return write_settings(settings)
+
+func write_settings(settings: ConfigFile) -> bool:
+	var tmp := save_path + ".tmp"
+	if settings.save(tmp) != OK:
+		return false
+	var result := DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp),
+		ProjectSettings.globalize_path(save_path))
+	return result == OK

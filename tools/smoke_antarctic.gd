@@ -5,6 +5,7 @@ var failures := 0
 
 func _initialize() -> void:
 	var main = load("res://Main.tscn").instantiate()
+	main.save_path = OS.get_temp_dir().path_join("island-legacy-%d.cfg" % OS.get_process_id())
 	root.add_child(main)
 	await process_frame
 
@@ -31,13 +32,7 @@ func _initialize() -> void:
 		# 直接写入参考解并运行
 		main.editor.text = String(level.source)
 		main.playback_speed.select(2)   # 4x，加快冒烟
-		main.run_program()
-		# 等执行结束
-		var guard := 0
-		while is_instance_valid(main.board) and main.board.is_acting and guard < 4000:
-			await process_frame
-			guard += 1
-		await process_frame
+		await main.run_program()
 		var won: bool = main.completed_by_mode[1].has(id)
 		if won:
 			print("✓ 第 %02d 关《%s》实机通关" % [number, level.name])
@@ -45,7 +40,9 @@ func _initialize() -> void:
 			fail("第 %02d 关《%s》实机未通关" % [number, level.name])
 
 	print("\n==== 实机冒烟：%d 关，失败 %d ====" % [CHAPTER.LEVEL_COUNT, failures])
-	quit()
+	if FileAccess.file_exists(main.save_path):
+		DirAccess.remove_absolute(main.save_path)
+	quit(1 if failures else 0)
 
 func fail(message: String) -> void:
 	failures += 1

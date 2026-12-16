@@ -19,7 +19,7 @@ static func compose(spec: Dictionary) -> Dictionary:
 	var state := {
 		"tiles": {}, "gaps": {}, "gems": {}, "vehicles": {}, "animals": {},
 		"position": Vector2i.ZERO, "heading": 0,
-		"moves": 0, "turns": 0, "feed": 0, "snaps": 0, "drive": 0,
+		"moves": 0, "turns": 0, "feed": 0, "snaps": 0, "drive": 0, "stops": 0,
 	}
 	var start := Vector2i.ZERO
 	state.tiles[start] = "S"
@@ -100,6 +100,8 @@ static func compose(spec: Dictionary) -> Dictionary:
 		"animal_cells": animal_cells,
 		"gem_cells": gem_cells,
 		"animals": local_animals,
+		"vehicle_target": state.vehicles.size(),
+		"stop_target": int(state.stops),
 		"feed_target": int(state.feed),
 		"snap_target": int(state.snaps),
 		"code_target": code_lines,
@@ -149,7 +151,7 @@ static func _apply(op: String, state: Dictionary) -> void:
 		state.vehicles[position] = true
 		state.position = position
 	elif op == "U":
-		pass
+		state.stops = int(state.stops) + 1
 	elif op.begins_with("VF:"):
 		for _step in int(op.get_slice(":", 1)):
 			position += direction

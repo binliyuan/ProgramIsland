@@ -1,0 +1,124 @@
+extends SceneTree
+
+const Catalog = preload("res://scripts/ice_chapter.gd")
+const Program = preload("res://scripts/program.gd")
+const Rules = preload("res://scripts/campaign_rules.gd")
+const Cpp = preload("res://scripts/cpp_course.gd")
+const COUNTS := [40, 60, 100, 90, 70, 80, 100, 80, 80, 80, 80, 20, 20, 20]
+var failures := 0
+var ids := {}
+var fingerprints := {}
+var advanced_routes := {}
+var advanced_programs := {}
+var total_energy := 0
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		if failures < 50:
+			print("FAIL ", message)
+
+func _initialize() -> void:
+	for invalid in [-1, 1, 6, 46, 99, 100, 161, 200, 391, 1321, 1400]:
+		check(Catalog.build_id(invalid).is_empty(), "无效编号 %d" % invalid)
+	for ch in Catalog.CHAPTER_COUNT:
+		var count := Catalog.chapter_level_count(ch)
+		check(count == COUNTS[ch], "关卡数量 %d" % ch)
+		check(Catalog.chapter_sections(ch).size() == Catalog.chapter_counts(ch).size(), "分节 %d" % ch)
+		var before := failures
+		for n in range(1, count + 1):
+			verify(ch, n)
+		print("%02d %s  %d 关，失败 %d 项" % [ch + 1, Catalog.chapter_title(ch), count, failures - before])
+	check(advanced_routes.size() == 760 and advanced_programs.size() == 760, "进阶题数量")
+	check(ids.size() == 920, "ID 数量")
+	check(total_energy == 300000, "参考程序应能取得 3000 能量")
+	print("关卡 %d  题面与程序组合 %d  能量 %s  失败 %d" % [
+		ids.size(), fingerprints.size(), Rules.units(total_energy), failures])
+	quit(1 if failures else 0)
+
+func verify(ch: int, n: int) -> void:
+	var id := Catalog.level_id(n, ch)
+	var key := "%d.%d  " % [ch + 1, n]
+	check(not ids.has(id) and Catalog.level_number(id) == n and Catalog.chapter_of_id(id) == ch, key + "编号")
+	ids[id] = true
+	var section := Catalog.section_for(n, ch)
+	var level := Catalog.build_id(id)
+	if level.is_empty():
+		check(false, key + "空题")
+		return
+	check(level.get("section", section.x) == section.x, key + "分节")
+	check(level.get("local_number", n - section.y + 1) == n - section.y + 1, key + "节内序号")
+	for field in ["name", "skill", "task", "hint", "answer", "source"]:
+		check(not String(level.get(field, "")).strip_edges().is_empty(), key + field)
+	check((ch >= Catalog.FIRST_AI) == level.has("model_name"), key + "课程类型")
+	var signature: String = str(level.map) + level.task + level.source
+	check(not fingerprints.has(signature), key + "重复题 " + str(fingerprints.get(signature, "")))
+	fingerprints[signature] = key
+	var tiles := {}
+	var gems := {}
+	var vehicles := {}
+	var start := Program.INVALID_CELL
+	for y in level.map.size():
+		var line := String(level.map[y])
+		check(line.length() == level.map[0].length(), key + "地图非矩形")
+		for x in line.length():
+			var cell := Vector2i(x, y)
+			if line[x] in [".", "^"]:
+				continue
+			tiles[cell] = true
+			match line[x]:
+				"S":
+					check(start == Program.INVALID_CELL, key + "多个起点")
+					start = cell
+				"*": gems[cell] = true
+				"V": vehicles[cell] = true
+	for entry in level.get("gem_cells", []):
+		var cell := Vector2i(entry[0], entry[1])
+		check(tiles.has(cell), key + "晶体在道路外")
+		gems[cell] = true
+	check(tiles.has(start) and tiles.has(level.goal), key + "起终点")
+	var program := Program.new()
+	var options := Rules.features(level, start, vehicles, 100)
+	program.run(level.source, tiles, gems, level.get("animals", {}), Program.INVALID_CELL, options)
+	var failure := Rules.failure(level, program)
+	check(failure.is_empty(), key + failure)
+	check(not program.steps.is_empty(), key + "无动作")
+	var score := Rules.energy(level, program.rows.size(), program.metric_moves(), 100)
+	check(score == (700 if ch >= Catalog.FIRST_AI else 300), key + "目标行数或步数超限")
+	total_energy += score
+	if ch >= 2 and ch < Catalog.FIRST_AI:
+		var route := "\n".join(level.map).replace("*", "-")
+		check(not advanced_routes.has(route) and not advanced_programs.has(level.source), key + "进阶地图或程序重复")
+		advanced_routes[route] = id
+		advanced_programs[level.source] = id
+		var exercise := Program.new()
+		exercise.run(level.starter, tiles, gems, level.animals, Program.INVALID_CELL, options)
+		check(not Rules.failure(level, exercise).is_empty(), key + "初始填空程序直接通关")
+	if ch == 0 and n in [6, 15, 18, 24]:
+		var invalid := {
+			6: "right()\njump()",
+			15: "board()\nvehicle_forward(3)\nmove()\nright()\nmove()",
+			18: "board()\nvehicle_forward(6)",
+			24: "coder.forward(2)\nsnap()\nsnap()\ncoder.forward(5)"
+		}
+		var rejected := Program.new()
+		rejected.run(invalid[n], tiles, gems, level.animals, Program.INVALID_CELL, options)
+		check(not Rules.failure(level, rejected).is_empty(), key + "错误操作误判通关")
+	if ch >= Catalog.FIRST_AI:
+		program.run(level.source, tiles, gems, {}, Program.INVALID_CELL, Rules.features(level, start, vehicles, 59))
+		check(not Rules.failure(level, program).is_empty() and not program.model_called, key + "未训练模型不应过关")
+	else:
+		# 每一关的行动轨迹也应能够用基础积木和 C++ 课程指令表达。
+		var actions := PackedStringArray()
+		for code in program.steps:
+			if code == "collect()" and level.get("auto_collect", false):
+				continue
+			match code:
+				"backward()": code = "coder.backward(1)"
+				"vehicle_forward()": code = "vehicle_forward(1)"
+			actions.append(code + ";")
+		var translated := Cpp.translate("\n".join(actions))
+		check(not translated.has("error"), key + "C++ 转译")
+		if not translated.has("error"):
+			program.run(translated.source, tiles, gems, level.get("animals", {}), Program.INVALID_CELL, options)
+			check(Rules.failure(level, program).is_empty(), key + "基础动作重放 " + program.error)

@@ -12,6 +12,7 @@ var failures := 0
 
 func _initialize() -> void:
 	var main = load("res://Main.tscn").instantiate()
+	main.save_path = OS.get_temp_dir().path_join("island-legacy-%d.cfg" % OS.get_process_id())
 	root.add_child(main)
 	await process_frame
 
@@ -39,19 +40,16 @@ func _initialize() -> void:
 			var level: Dictionary = chapter.build(number)
 			main.editor.text = String(level.source)
 			main.playback_speed.select(2)
-			main.run_program()
-			var guard := 0
-			while is_instance_valid(main.board) and main.board.is_acting and guard < 5000:
-				await process_frame
-				guard += 1
-			await process_frame
+			await main.run_program()
 			if main.completed_by_mode[1].has(id):
 				print("✓ %02d %s" % [number, level.name])
 			else:
 				fail("第 %d 章第 %02d 关《%s》未通关" % [chapter_index + 1, number, level.name])
 
 	print("\n==== 两章冒烟：失败 %d ====" % failures)
-	quit()
+	if FileAccess.file_exists(main.save_path):
+		DirAccess.remove_absolute(main.save_path)
+	quit(1 if failures else 0)
 
 func fail(message: String) -> void:
 	failures += 1

@@ -1,14 +1,15 @@
-extends RefCounted
+extends "res://scripts/lesson_runtime.gd"
 
-var rows: Array[Dictionary] = []
-var error := ""
+## 运动与互动只操作本次运行的棋盘副本。steps 是渲染器使用的逐步回放记录。
+const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+const INVALID_CELL := Vector2i(-9999, -9999)
+const MAX_STEPS := 512
+
 var steps: Array[String] = []
 var position := Vector2i.ZERO
 var heading := 0
 var tiles: Dictionary
 var gems: Dictionary
-var budget := 300
-var variables: Dictionary[String, int] = {}
 var fed := 0
 var photographed := 0
 var aboard := false
@@ -17,220 +18,193 @@ var riding_tiles: Dictionary
 var move_count := 0
 var turn_count := 0
 var ride_moves := 0
-
-const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+var model_called := false
+var visited := {}
+var photographed_cells := {}
+var vehicles_used := {}
+var vehicle_origin := INVALID_CELL
+var stops := 0
+var _features: Dictionary
 
 func run(source: String, level_tiles: Dictionary, level_gems: Dictionary,
-		level_animals := {}, level_vehicle := Vector2i(-9999, -9999), level_features := {}) -> void:
+		level_animals := {}, level_vehicle := INVALID_CELL, level_features := {}) -> void:
+	steps.clear()
 	tiles = level_tiles
 	gems = level_gems.duplicate()
-	animals = level_animals
-	riding_tiles = level_features.get("vehicle_tiles", {})
+	animals = level_animals.duplicate()
+	_features = level_features
+	riding_tiles = level_features.get("vehicle_tiles", {}).duplicate()
 	position = level_features.get("start", Vector2i.ZERO)
-	heading = 0
-	var vehicle_start: Vector2i = level_vehicle
-	if vehicle_start != Vector2i(-9999, -9999) and tiles.has(vehicle_start):
-		riding_tiles[vehicle_start] = "V"
-	for raw in source.split("\n"):
-		var line := raw.get_slice("#", 0).replace("\t", "    ").strip_edges(false)
-		if line.strip_edges().is_empty():
-			continue
-		rows.append({"indent": line.length() - line.strip_edges().length(), "code": line.strip_edges()})
-	if rows.is_empty():
-		error = "先添加指令，再运行程序。"
-		return
-	var result := parse(0, 0)
-	if error.is_empty() and result.next != rows.size():
-		error = "请检查代码缩进。"
-	if error.is_empty():
-		execute(result.commands)
-
-func parse(index: int, indent: int, depth := 0) -> Dictionary:
-	var commands: Array[Dictionary] = []
-	var argument := "([0-9]{1,2}|[a-zA-Z_][a-zA-Z_0-9]*)"
-	var forward_pattern := RegEx.create_from_string("^coder[.]forward\\(\\s*" + argument + "\\s*\\)$")
-	var vehicle_pattern := RegEx.create_from_string("^vehicle_forward\\(\\s*" + argument + "\\s*\\)$")
-	var loop_pattern := RegEx.create_from_string("^for [a-zA-Z_][a-zA-Z_0-9]* in range\\(\\s*" + argument + "\\s*\\):$")
-	var assignment := RegEx.create_from_string("^([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*" + argument + "$")
-	if depth > 12:
-		error = "代码嵌套太深。"
-	while index < rows.size() and error.is_empty():
-		var row := rows[index]
-		if row.indent < indent:
-			break
-		if row.indent != indent:
-			error = "缩进有误，请检查指令所在的位置。"
-			break
-		var code: String = row.code
-		var repeat := loop_pattern.search(code)
-		var forward := forward_pattern.search(code)
-		var vehicle := vehicle_pattern.search(code)
-		var assign := assignment.search(code)
-		index += 1
-		if code in ["move()", "left()", "right()", "collect()", "jump()",
-				"feed()", "snap()", "board()", "disembark()", "vehicle_forward()",
-				"vehicle_left()", "vehicle_right()"]:
-			commands.append({"code": code})
-		elif forward != null:
-			commands.append({"code": "repeat", "body": [{"code": "move()"}], "count": forward.get_string(1)})
-		elif vehicle != null:
-			commands.append({"code": "repeat", "body": [{"code": "vehicle_forward()"}], "count": vehicle.get_string(1)})
-		elif assign != null:
-			commands.append({"code": "assign", "name": assign.get_string(1), "value": assign.get_string(2)})
-		elif repeat != null or code == "if can_move():" or code == "if on_crystal():" \
-				or code == "if aboard():" or code == "if near_animal():":
-			if index >= rows.size() or rows[index].indent <= indent:
-				error = "循环或条件下至少需要一条缩进指令。"
-				break
-			var body := parse(index, rows[index].indent, depth + 1)
-			index = body.next
-			var command := {"code": code, "body": body.commands, "count": 0}
-			if repeat != null:
-				command.code = "repeat"
-				command.count = repeat.get_string(1)
-			elif index < rows.size() and rows[index].indent == indent and rows[index].code == "else:":
-				index += 1
-				if index >= rows.size() or rows[index].indent <= indent:
-					error = "else 下至少需要一条缩进指令。"
-					break
-				var alternative := parse(index, rows[index].indent, depth + 1)
-				command["else"] = alternative.commands
-				index = alternative.next
-			commands.append(command)
-		else:
-			error = "暂不支持这条指令：%s" % code
-	return {"commands": commands, "next": index}
-
-func resolve_integer(token: String) -> int:
-	if token.is_valid_int():
-		return int(token)
-	if variables.has(token):
-		return variables[token]
-	error = "变量 %s 尚未赋值。" % token
-	return 0
+	visited = {position: true}
+	heading = posmod(int(level_features.get("heading", 0)), 4)
+	move_count = 0
+	turn_count = 0
+	ride_moves = 0
+	photographed_cells.clear()
+	vehicles_used.clear()
+	vehicle_origin = INVALID_CELL
+	stops = 0
+	photographed = 0
+	fed = 0
+	aboard = false
+	model_called = false
+	if level_vehicle != INVALID_CELL and tiles.has(level_vehicle):
+		riding_tiles[level_vehicle] = level_vehicle
+	for cell: Vector2i in riding_tiles:
+		riding_tiles[cell] = cell
+	interpret(source)
 
 func violate_five_meter(next: Vector2i) -> bool:
-	# 五米原则只针对「企鹅栖息地」：栖息地本身及其周围八格都不能落脚。
-	# 个体企鹅（hungry / normal / fed）是科考对象，站在旁边喂食、拍照是允许的。
-	if animals.has(next) and animals[next] == "colony":
-		return true
-	for offset in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0),
-			Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]:
-		var neighbour: Vector2i = next + offset
-		if animals.has(neighbour) and animals[neighbour] == "colony":
-			return true
+	for cell: Vector2i in animals:
+		if animals[cell] == "colony":
+			var distance := (cell - next).abs()
+			if maxi(distance.x, distance.y) <= 1:
+				return true
 	return false
 
-func execute(commands: Array) -> void:
-	for command: Dictionary in commands:
-		if not error.is_empty():
+func _walkable(cell: Vector2i) -> bool:
+	return tiles.has(cell) and not violate_five_meter(cell)
+
+func _record(code: String) -> bool:
+	if steps.size() >= MAX_STEPS:
+		fail("动作超过 %d 步，请检查循环次数。" % MAX_STEPS)
+		return false
+	steps.append(code)
+	return true
+
+func _travel(kind: String, count: int) -> void:
+	if count < 0 or count > MAX_STEPS:
+		fail("移动距离应在 0 至 %d 之间。" % MAX_STEPS)
+		return
+	if kind == "vehicle_forward" and not aboard:
+		fail("先登乘雪橇，才能驾驶。")
+		return
+	if aboard and kind in ["move", "backward"]:
+		fail("请用驾驶指令移动，或先下车再步行。")
+		return
+	var delta: Vector2i = DIRECTIONS[heading]
+	if kind == "backward":
+		delta = -delta
+	elif kind == "jump":
+		if _features.has("gaps") and not _features.gaps.has(position + delta):
+			fail("只能跳过前方标记的裂缝，请检查位置和方向。")
 			return
-		budget -= 1
-		if budget < 0:
-			error = "程序运行步数过多，请缩短循环。"
+		delta *= 2
+	for i in count:
+		var target := position + delta
+		if not tiles.has(target):
+			fail("前方不是可跳跃的裂缝地形。" if kind == "jump" else "没有道路，请检查移动距离和方向。")
 			return
-		var code: String = command.code
-		var ahead: Vector2i = position + DIRECTIONS[heading]
-		match code:
-			"move()":
-				steps.append(code)
-				if not tiles.has(ahead):
-					error = "前方没有道路。试试转向，或先检查前方能否通行。"
-				elif violate_five_meter(ahead):
-					error = "太靠近企鹅了！南极科考要遵守五米原则，绕开动物前进。"
-				else:
-					position = ahead
-					move_count += 1
-			"jump()":
-				steps.append(code)
-				var direction: Vector2i = DIRECTIONS[heading]
-				var target: Vector2i = position + direction * 2
-				if not tiles.has(target):
-					error = "前方不是可跳跃的裂缝地形。"
-				elif violate_five_meter(target):
-					error = "跳跃落点太靠近企鹅，违反五米原则。"
-				else:
-					position = target
-					move_count += 1
-			"left()", "right()":
-				steps.append(code)
-				heading = posmod(heading + (1 if code == "right()" else -1), 4)
+		if violate_five_meter(target):
+			fail("太靠近企鹅栖息地了！请遵守五米原则，绕开动物前进。")
+			return
+		if not _record(kind + "()"):
+			return
+		position = target
+		visited[target] = true
+		if kind == "vehicle_forward":
+			ride_moves += 1
+			vehicles_used[vehicle_origin] = true
+		else:
+			move_count += 1
+		if _features.get("auto_collect", false) and gems.has(position):
+			if not _record("collect()"):
+				return
+			gems.erase(position)
+
+func _call_model(args: Array) -> Variant:
+	if args.size() != 1 or not args[0] is String:
+		return fail("请用引号填写一个模型名。")
+	if String(_features.get("model_name", "")).is_empty() or args[0] != _features.model_name:
+		return fail("模型名不匹配，请检查本关的模型名称。")
+	if not _features.get("model_ready", false):
+		return fail("请先训练模型，使准确率达到本关要求。")
+	if position != _features.get("goal", INVALID_CELL):
+		return fail("请先移动到目标格，再调用模型。")
+	if _record("model()"):
+		model_called = true
+	return null
+
+func lesson_command(name: String, args: Array) -> Variant:
+	if name == "car0.callModel":
+		return _call_model(args)
+	var cmd := name
+	if name.contains("."):
+		if name.get_slice(".", 0) not in ["coder", "car", "car0"]:
+			return fail("未知角色：%s。" % name)
+		cmd = name.get_slice(".", 1)
+	match cmd:
+		"forward", "backward", "vehicle_forward":
+			if args.size() > 1 or (not args.is_empty() and not args[0] is int):
+				return fail("移动指令需要一个整数距离。")
+			if args.is_empty() and cmd != "vehicle_forward":
+				return fail("请在括号里填写移动距离。")
+			_travel("move" if cmd == "forward" else cmd, 1 if args.is_empty() else args[0])
+			return null
+	if not args.is_empty():
+		return fail("不支持带这些参数的指令：%s。" % name)
+	var ahead: Vector2i = position + DIRECTIONS[heading]
+	match cmd:
+		"can_move": return _walkable(ahead)
+		"can_move_left": return _walkable(position + DIRECTIONS[posmod(heading - 1, 4)])
+		"can_move_right": return _walkable(position + DIRECTIONS[(heading + 1) % 4])
+		"can_move_back": return _walkable(position - DIRECTIONS[heading])
+		"on_crystal": return gems.has(position)
+		"at_goal": return position == _features.get("goal", INVALID_CELL)
+		"aboard": return aboard
+		"near_animal":
+			for direction: Vector2i in DIRECTIONS:
+				if animals.has(position + direction):
+					return true
+			return false
+		"move", "jump":
+			_travel(cmd, 1)
+		"left", "right", "vehicle_left", "vehicle_right":
+			if cmd.begins_with("vehicle_") and not aboard:
+				return fail("先登乘雪橇，才能驾驶。")
+			if _record(cmd + "()"):
+				heading = posmod(heading + (1 if cmd.ends_with("right") else -1), 4)
 				turn_count += 1
-			"collect()":
-				steps.append(code)
-				if not gems.erase(position):
-					error = "机器人脚下没有晶体。"
-			"feed()":
-				steps.append(code)
-				var target_feed: Vector2i = position + DIRECTIONS[heading]
-				if not animals.has(target_feed) or animals[target_feed] != "hungry":
-					error = "前方没有需要喂食的企鹅。"
-				else:
-					# 喂饱后企鹅留在原地（可以接着拍照），不再是饥饿状态
-					animals[target_feed] = "fed"
-					fed += 1
-			"snap()":
-				steps.append(code)
-				if not animals.has(ahead) or animals[ahead] == "hungry":
-					error = "前方没有可拍照的企鹅，或它还没吃到鱼。"
-				else:
-					photographed += 1
-			"board()":
-				steps.append(code)
-				var vehicle_cell: Vector2i = position + DIRECTIONS[heading]
-				if not riding_tiles.has(vehicle_cell):
-					error = "前方没有雪橇。请先走到雪橇旁边再登乘。"
-				else:
-					aboard = true
-					position = vehicle_cell
-			"disembark()":
-				steps.append(code)
-				if not aboard:
-					error = "现在不在雪橇上。"
-				else:
-					aboard = false
-			"vehicle_forward()":
-				steps.append(code)
-				if not aboard:
-					error = "先登乘雪橇，才能驾驶。"
-				else:
-					var target: Vector2i = position + DIRECTIONS[heading]
-					if not tiles.has(target):
-						error = "雪橇前方没有道路。"
-					elif violate_five_meter(target):
-						error = "雪橇也撞不上企鹅！五米原则要记牢。"
-					else:
-						position = target
-						ride_moves += 1
-			"vehicle_left()", "vehicle_right()":
-				steps.append(code)
-				if not aboard:
-					error = "先登乘雪橇，才能驾驶。"
-				else:
-					heading = posmod(heading + (1 if code == "vehicle_right()" else -1), 4)
-					turn_count += 1
-			"if can_move():":
-				var passes := tiles.has(ahead) and not violate_five_meter(ahead)
-				execute(command.body if passes else command.get("else", []))
-			"if on_crystal():":
-				execute(command.body if gems.has(position) else command.get("else", []))
-			"if aboard():":
-				execute(command.body if aboard else command.get("else", []))
-			"if near_animal():":
-				var near := false
-				for offset in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
-					if animals.has(position + offset):
-						near = true
-				execute(command.body if near else command.get("else", []))
-			"assign":
-				var value := resolve_integer(command.value)
-				if error.is_empty():
-					variables[command.name] = value
-			"repeat":
-				for iteration in range(resolve_integer(command.count)):
-					execute(command.body)
-					if not error.is_empty():
-						break
+		"collect":
+			if _record("collect()") and not gems.erase(position):
+				return fail("机器人脚下没有晶体。")
+		"feed":
+			if animals.get(ahead) != "hungry":
+				return fail("前方没有需要喂食的企鹅。")
+			if _record("feed()"):
+				animals[ahead] = "fed"
+				fed += 1
+		"snap":
+			if not animals.has(ahead) or animals[ahead] == "hungry":
+				return fail("前方没有可拍照的企鹅，或它还没吃到鱼。")
+			if photographed_cells.has(ahead):
+				return fail("这只企鹅已经拍过了，请寻找下一个拍摄点。")
+			if _record("snap()"):
+				photographed_cells[ahead] = true
+				photographed += 1
+		"board":
+			if aboard:
+				return fail("已经在车上，请先下车再换乘。")
+			if not riding_tiles.has(ahead):
+				return fail("前方没有雪橇。请先走到雪橇旁边再登乘。")
+			if _record("board()"):
+				aboard = true
+				vehicle_origin = riding_tiles[ahead]
+				riding_tiles.erase(ahead)
+				position = ahead
+				visited[ahead] = true
+		"disembark":
+			if not aboard:
+				return fail("现在不在雪橇上。")
+			if riding_tiles.has(position):
+				return fail("此处已有一辆车，请换个位置停车。")
+			if _record("disembark()"):
+				riding_tiles[position] = vehicle_origin
+				stops += 1
+				aboard = false
+		_:
+			return fail("暂不支持这条指令：%s。" % name)
+	return null
 
 func metric_moves() -> int:
 	return move_count + turn_count

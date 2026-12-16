@@ -10,6 +10,7 @@ const ROCK = preload("res://assets/maps/rock.webp")
 const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 var robot: Node3D
 var doll: Node3D
+var mount: Node3D
 var skeleton: Skeleton3D
 var joints: Dictionary[String, Node3D] = {}
 var walk_side := 1.0
@@ -21,6 +22,12 @@ var is_acting := false
 var idle_time := 0.0
 var step_tint := Color.WHITE
 var camera_pivot: Node3D
+var camera: Camera3D
+var span := Vector2.ONE
+var zoom_factor := 1.0
+var sleds := {}
+var markers := {}
+var current_sled: Node3D
 var gems := {}
 var tiles := {}
 var animals := {}
@@ -54,14 +61,6 @@ func ground_surface(where: Vector3, texture: Texture2D) -> void:
 	surface.size = Vector2(0.98, 0.98)
 	solid(self, surface, Color("#c7cbd3"), where + Vector3.UP * 0.003, texture)
 
-func outcrop(where: Vector3, height: float, texture: Texture2D, tint: Color, angle: float) -> void:
-	var stone := CylinderMesh.new()
-	stone.radial_segments = 6
-	stone.top_radius = 0.35
-	stone.bottom_radius = 0.58
-	stone.height = height
-	solid(self, stone, tint, where + Vector3.UP * height * 0.5, texture).rotation.y = angle
-
 func build(level: Dictionary, index := 0) -> void:
 	tiles.clear()
 	gems.clear()
@@ -69,10 +68,10 @@ func build(level: Dictionary, index := 0) -> void:
 	animal_nodes.clear()
 	vehicle_tiles.clear()
 	vehicle_cell = Vector2i(-9999, -9999)
-	var biome := [0, 0, 1, 2, 1, 1, 2][index % 7] as int
-	var palettes := [Color("#bfdbea"), Color("#a4bfa5"), Color("#dfb693")]
-	var ground_textures := [ICE, MOSS, SANDSTONE]
-	step_tint = [Color("#a8edff"), Color("#beed9c"), Color("#ffcb82")][biome]
+	var biome := [0, 0, 1, 2, 1, 3, 4, 2, 5, 6, 5, 0, 0, 4][index % 14] as int
+	var palettes := [Color("#bfdbea"), Color("#a4bfa5"), Color("#dfb693"), Color("#62bac2"), Color("#66af96"), Color("#7984ad"), Color("#b094cb")]
+	var ground_textures := [ICE, MOSS, SANDSTONE, ICE, MOSS, ROCK, SANDSTONE]
+	step_tint = [Color("#a8edff"), Color("#beed9c"), Color("#ffcb82"), Color("#68fbff"), Color("#9bffc6"), Color("#9fc9ff"), Color("#f8abff")][biome]
 	var sky := WorldEnvironment.new()
 	sky.environment = Environment.new()
 	sky.environment.background_mode = Environment.BG_CLEAR_COLOR
@@ -116,12 +115,12 @@ func build(level: Dictionary, index := 0) -> void:
 			var spot := at(point)
 			box(self, Vector3(0.98, 0.86, 0.98), palettes[biome], spot + Vector3.DOWN * 0.43, ROCK)
 			var surface: Texture2D = ground_textures[biome]
-			if symbol == "G":
+			if point == level.goal:
 				surface = GOAL
 			elif biome == 0 and (x + y) % 2 == 0:
 				surface = SNOW
 			ground_surface(spot, surface)
-			if symbol == "G":
+			if point == level.goal:
 				var beacon := TorusMesh.new()
 				beacon.inner_radius = 0.30
 				beacon.outer_radius = 0.34
@@ -136,20 +135,17 @@ func build(level: Dictionary, index := 0) -> void:
 		var gem_cell := Vector2i(int(entry[0]), int(entry[1]))
 		if not gems.has(gem_cell):
 			spawn_crystal(gem_cell)
+	for cell: Vector2i in level.get("checkpoints", []):
+		var marker := CylinderMesh.new()
+		marker.top_radius = 0.15
+		marker.bottom_radius = 0.15
+		marker.height = 0.032
+		markers[cell] = solid(self, marker, Color("#3475e8"), at(cell) + Vector3.UP * 0.02)
 	# 企鹅与雪橇
 	for cell: Vector2i in animals:
 		spawn_penguin(cell, String(animals[cell]))
 	for cell: Vector2i in vehicle_tiles:
 		spawn_sled(cell)
-	# 地形外侧的冰岩装饰
-	for x in range(rect.size.x):
-		if x > 0 and x < rect.size.x - 1 and x % 2 == 0:
-			continue
-		var height := 0.55 + 0.28 * ((x * 7 + index) % 4)
-		var edge := Vector3(float(x), -1.27, -1.28 - 0.24 * (x % 2))
-		outcrop(edge, height, ROCK, palettes[biome], x * 0.7)
-		var cap: Texture2D = SNOW if biome == 0 else ground_textures[biome]
-		outcrop(edge + Vector3.UP * height, 0.15, cap, Color("#c7cbd3"), x * 0.7)
 	robot = Node3D.new()
 	add_child(robot)
 	load_doll()
@@ -158,12 +154,42 @@ func build(level: Dictionary, index := 0) -> void:
 	camera_pivot = Node3D.new()
 	add_child(camera_pivot)
 	camera_pivot.position = center
-	var camera := Camera3D.new()
+	camera = Camera3D.new()
 	camera_pivot.add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = maxf(5.4, float(rect.size.x + rect.size.y) * 0.9)
+	span = Vector2(rect.size)
 	camera.position = Vector3(6, 6.5, 8)
 	camera.look_at(center)
+	camera.position *= maxf(1.0, span.length() / 10.0)
+	get_viewport().size_changed.connect(fit_camera)
+	fit_camera()
+	if level.has("model_name"):
+		# 识别车和目标扫描门。
+		box(robot, Vector3(0.82, 0.14, 0.53), Color("#497cc9"), Vector3(0, 0.14, 0))
+		for side in [-1, 1]:
+			for wheel in [-1, 1]:
+				var tire := CylinderMesh.new()
+				tire.height = 0.11
+				tire.top_radius = 0.12
+				tire.bottom_radius = 0.12
+				solid(robot, tire, Color("#213657"), Vector3(0.24 * wheel, 0.12, 0.25 * side)).rotation.x = PI / 2
+			box(self, Vector3(0.05, 0.7, 0.05), Color("#ff9e46"), at(level.goal) + Vector3(0.43 * side, 0.35, -0.4))
+		mount.position.y = 0.19
+
+func fit_camera() -> void:
+	if not is_inside_tree() or not is_instance_valid(camera):
+		return
+	var pixels := get_viewport().get_visible_rect().size
+	var aspect := maxf(0.3, pixels.x / maxf(pixels.y, 1))
+	var axes := camera.global_basis
+	var bounds := Vector3(span.x, 2.4, span.y)
+	var width := axes.x.abs().dot(bounds)
+	var height := axes.y.abs().dot(bounds)
+	camera.size = maxf(4.0, maxf(width / aspect, height) * 1.12) * zoom_factor
+
+func zoom(factor: float) -> void:
+	zoom_factor = clampf(zoom_factor * factor, 0.45, 1.8)
+	fit_camera()
 
 ## 紫晶样本
 func spawn_crystal(cell: Vector2i) -> void:
@@ -220,6 +246,7 @@ func spawn_penguin(cell: Vector2i, kind: String) -> void:
 ## 雪橇：木制滑板 + 金属滑刀 + 座舱
 func spawn_sled(cell: Vector2i) -> void:
 	var node := Node3D.new()
+	sleds[cell] = node
 	node.name = "Sled%02d%02d" % [cell.x, cell.y]
 	add_child(node)
 	node.position = at(cell)
@@ -235,8 +262,10 @@ func spawn_sled(cell: Vector2i) -> void:
 	box(node, Vector3(0.04, 0.04, 0.30), Color("#c9b18d"), Vector3(0.30, 0.31, 0))
 
 func load_doll() -> void:
+	mount = Node3D.new()
+	robot.add_child(mount)
 	doll = DOLL_SCENE.instantiate()
-	robot.add_child(doll)
+	mount.add_child(doll)
 	skeleton = doll.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	for bone in skeleton.get_bone_count():
 		var joint := Node3D.new()
@@ -282,6 +311,9 @@ func begin_action() -> void:
 	clear_pose()
 
 func finish_action() -> void:
+	if markers.has(robot_position):
+		markers[robot_position].queue_free()
+		markers.erase(robot_position)
 	clear_pose()
 	idle_time = 0.0
 	is_acting = false
@@ -450,6 +482,7 @@ func celebrate(speed: float) -> void:
 
 func orbit(horizontal_pixels: float) -> void:
 	camera_pivot.rotate_y(-horizontal_pixels * 0.009)
+	fit_camera()
 
 func at(point: Vector2i) -> Vector3:
 	return Vector3(point.x, 0, point.y)
@@ -459,8 +492,13 @@ func animate(code: String, speed: float) -> void:
 	var tween := create_tween().set_parallel()
 	tween.set_speed_scale(speed)
 	match code:
-		"move()":
-			var ahead: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)]
+		"model()":
+			tween.tween_method(pose_snap, 0.0, 1.0, 0.46)
+			tween.tween_callback(emit_motion_effect.bind(at(robot_position) + Vector3.UP * 0.48,
+				Color("#63fecb"), 14, 0.55, speed, true)).set_delay(0.12)
+		"move()", "backward()":
+			var direction := 1 if code == "move()" else -1
+			var ahead: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)] * direction
 			if tiles.has(ahead):
 				robot_position = ahead
 				tween.tween_property(robot, "position", at(robot_position), MOVE_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -507,9 +545,20 @@ func animate(code: String, speed: float) -> void:
 		"board()", "disembark()":
 			tween.tween_method(pose_collect, 0.0, 1.0, 0.26)
 			var step_cell: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)]
-			if code == "board()" and vehicle_tiles.has(step_cell):
+			if code == "board()" and sleds.has(step_cell):
 				robot_position = step_cell
 				tween.tween_property(robot, "position", at(step_cell), 0.24)
+				current_sled = sleds[step_cell]
+				sleds.erase(step_cell)
+				current_sled.visible = false
+				tween.tween_property(mount, "position:y", 0.17, 0.24)
+				tween.chain().tween_callback(attach_sled)
+			elif code == "disembark()" and is_instance_valid(current_sled):
+				current_sled.reparent(self)
+				current_sled.position = at(robot_position)
+				sleds[robot_position] = current_sled
+				current_sled = null
+				tween.tween_property(mount, "position:y", 0.0, 0.24)
 		"vehicle_left()", "vehicle_right()":
 			var sled_side := 1 if code == "vehicle_right()" else -1
 			heading += sled_side
@@ -536,3 +585,10 @@ func animate(code: String, speed: float) -> void:
 				tween.tween_method(pose_recoil.bind(false), 0.0, 1.0, 0.22)
 	tween.chain().tween_callback(finish_action)
 	await tween.finished
+
+
+func attach_sled() -> void:
+	current_sled.reparent(robot, false)
+	current_sled.position = Vector3.ZERO
+	current_sled.rotation = Vector3.ZERO
+	current_sled.visible = true

@@ -4,7 +4,7 @@ extends RefCounted
 static func translate(source: String) -> Dictionary:
 	var depth := 0
 	var output := PackedStringArray()
-	var forward := RegEx.create_from_string("^coder\\.forward\\s*\\(\\s*([0-9]{1,2}|[a-zA-Z_]\\w*)\\s*\\);$")
+	var forward := RegEx.create_from_string("^(?:coder\\.(?:forward|backward)|vehicle_forward)\\s*\\(\\s*([0-9]{1,2}|[a-zA-Z_]\\w*)\\s*\\);$")
 	var loop := RegEx.create_from_string("^for\\s*\\(\\s*int\\s+([a-zA-Z_]\\w*)\\s*=\\s*0\\s*;\\s*\\1\\s*<\\s*([0-9]{1,2}|[a-zA-Z_]\\w*)\\s*;\\s*(?:\\1\\+\\+|\\+\\+\\1)\\s*\\)\\s*\\{$")
 	var assignment := RegEx.create_from_string("^(?:int\\s+)?([a-zA-Z_]\\w*)\\s*=\\s*([0-9]{1,2}|[a-zA-Z_]\\w*)\\s*;$")
 	var conditions := RegEx.create_from_string("^if\\s*\\(\\s*(can_move|on_crystal)\\(\\)\\s*\\)\\s*\\{$")
@@ -31,12 +31,13 @@ static func translate(source: String) -> Dictionary:
 		elif condition != null:
 			instruction = "if %s():" % condition.get_string(1)
 		elif steps != null:
-			instruction = "coder.forward(%s)" % steps.get_string(1)
+			instruction = line.trim_suffix(";")
 		elif variable != null:
 			instruction = "%s = %s" % [variable.get_string(1), variable.get_string(2)]
 		elif line == "else {":
 			instruction = "else:"
-		elif line in ["coder.forward;", "move();", "left();", "right();", "collect();"]:
+		elif line in ["coder.forward;", "move();", "left();", "right();", "collect();",
+				"jump();", "feed();", "snap();", "board();", "disembark();", "vehicle_left();", "vehicle_right();"]:
 			instruction = "move()" if line == "coder.forward;" else line.trim_suffix(";")
 		else:
 			return {"error": "检查 C++ 关卡指令和行末分号：%s" % line}

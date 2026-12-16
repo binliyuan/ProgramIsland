@@ -12,7 +12,7 @@ func _initialize() -> void:
 	for number in range(1, CHAPTER.LEVEL_COUNT + 1):
 		verify(number)
 	print("\n==== %d 关，失败 %d 关 ====" % [CHAPTER.LEVEL_COUNT, failures])
-	quit()
+	quit(1 if failures else 0)
 
 func parse_map(level: Dictionary) -> Dictionary:
 	var tiles := {}
