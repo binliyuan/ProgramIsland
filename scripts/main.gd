@@ -23,7 +23,8 @@ const ANSWERS := [
 const RunResult = preload("res://scripts/run_result.gd")
 const SCENE_BACKDROP = preload("res://assets/maps/aurora-observatory.png")
 const JourneyArt = preload("res://scripts/journey_art.gd")
-const SproutUI = preload("res://scripts/sprout_ui.gd")
+const SkyRoute = preload("res://scripts/sky_route.gd")
+const ROUTE_SCENE = preload("res://scenes/SkyRoute.tscn")
 const PlayerProfiles = preload("res://scripts/player_profiles.gd")
 const CommandBook = preload("res://scripts/command_book.gd")
 const BlockCourse = preload("res://scripts/block_course.gd")
@@ -238,13 +239,16 @@ func panel(parent: Node, fill := Color("#ffffff"), padding := 20) -> PanelContai
 func expand(control: Control) -> void:
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func base(section: String) -> HBoxContainer:
+func clear_page() -> void:
 	revision += 1
 	board = null
 	editor = null
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
+
+func base(section: String) -> HBoxContainer:
+	clear_page()
 	var background := ColorRect.new()
 	background.color = Color("#f1f5ee")
 	add_child(background)
@@ -309,15 +313,6 @@ func page_background(texture: Texture2D) -> void:
 	move_child(picture, 1)
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func screen_logo(parent: Control) -> void:
-	var logo := TextureRect.new()
-	logo.texture = Landing.LOGO
-	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(138, 46)
-	parent.add_child(logo)
-
 func map_button(parent: Node, caption: String, action: Callable, fill: Color) -> Button:
 	var item := button(parent, caption, action)
 	for state in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
@@ -330,93 +325,26 @@ func map_button(parent: Node, caption: String, action: Callable, fill: Color) ->
 func show_map() -> void:
 	if is_instance_valid(editor):
 		remember()
-	var top := base("探索地图")
-	var ai := chapter_slide == IceChapter.FIRST_AI
-	page_background(JourneyArt.sky(ai))
-	var ui := SproutUI.new()
-	for child in top.get_children():
-		child.hide()
-	var header := panel(top, Color("#0b3549e8"), 8)
-	expand(header)
-	var navigation := row(header)
-	screen_logo(navigation)
-	var spacer := Control.new()
-	expand(spacer)
-	navigation.add_child(spacer)
-	for index in COURSES.size():
-		map_button(navigation, COURSES[index], switch_course.bind(index),
-			Color("#148274") if course == index else Color("#102e42"))
-	spacer = Control.new()
-	expand(spacer)
-	navigation.add_child(spacer)
-	map_button(navigation, "知识库", open_guide, Color("#255365"))
-	map_button(navigation, "我的成就", open_achievements, Color("#255365"))
-	if not profiles.nickname.is_empty():
-		var player := label(navigation, profiles.nickname, 16, Color("#ffe3a4"))
-		player.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		player.custom_minimum_size.x = 96
-		player.tooltip_text = profiles.nickname
-	map_button(navigation, "首页" if profiles.nickname.is_empty() else "退出登录",
-		show_landing, Color("#255365")).name = "ReturnHome"
-	var intro := row(root_box)
-	var heading := column(intro, 4)
-	expand(heading)
-	var title := label(heading, "AI 星光航线" if ai else "浮岛航线", 40, Color.WHITE)
-	title.add_theme_font_override("font", ui.bold)
-	title.add_theme_color_override("font_shadow_color", Color("#263f73"))
-	title.add_theme_constant_override("shadow_offset_y", 3)
-	var subtitle := "标注样本、训练模型，再用%s完成巡航。" % COURSES[course] if ai else "跟着小芽和种子精灵，选择下一站。"
-	if demonstration:
-		subtitle = "任意选择关卡，查看并运行完整程序。演示不影响学习进度。"
-	var sub := label(heading, subtitle, 17, Color.WHITE)
-	sub.add_theme_color_override("font_outline_color", Color("#213655"))
-	sub.add_theme_constant_override("outline_size", 4)
-	var badge := panel(intro, Color("#11384cf2"), 12)
-	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	progress_label = label(badge, "存档读取失败，原文件已保留" if save_warning else progress_text(), 16, Color("#e4eeff"))
-	var space_above := Control.new()
-	space_above.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_box.add_child(space_above)
-	var strip := row(root_box)
-	strip.add_theme_constant_override("separation", 14)
-	var previous := map_button(strip, ("‹" if OS.has_feature("web") else "❮"), shift_chapters.bind(-1), Color("#123a4bf4"))
-	previous.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	previous.visible = not ai
-	previous.disabled = chapter_slide == 0
-	var end := IceChapter.CHAPTER_COUNT if ai else mini(chapter_slide + 4, IceChapter.FIRST_AI)
-	for index in range(chapter_slide, end):
-		var wins := chapter_completed(index)
-		var count := IceChapter.chapter_level_count(index)
-		var island_button := button(strip, "", open_chapter.bind(index))
-		island_button.name = "Chapter%d" % index
-		expand(island_button)
-		island_button.tooltip_text = "  /  ".join(IceChapter.chapter_sections(index))
-		island_button.custom_minimum_size.y = 382
-		CourseIsland.new(index).build_card(island_button, index, wins, ui)
-	var following := map_button(strip, ("›" if OS.has_feature("web") else "❯"), shift_chapters.bind(1), Color("#123a4bf4"))
-	following.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	following.visible = not ai
-	following.disabled = chapter_slide == IceChapter.FIRST_AI - 4
-	var space_below := Control.new()
-	space_below.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_box.add_child(space_below)
-	var footer := HBoxContainer.new()
-	root_box.add_child(footer)
-	var start_space := Control.new()
-	expand(start_space)
-	footer.add_child(start_space)
-	map_button(footer, "常规课程" if ai else "AI 课程", toggle_ai, Color("#15746a")).name = "CourseToggle"
-	map_button(footer, "退出演示" if demonstration else "全关演示",
-		toggle_demonstration, Color("#30506a")).name = "Demonstration"
-	if not demonstration:
-		map_button(footer, "独立练习", show_practice, Color("#1b475a"))
-	var end_space := Control.new()
-	expand(end_space)
-	footer.add_child(end_space)
-	if demonstration:
-		map_button(footer, "选择章节", open_chapter.bind(chapter_slide), Color("#9e5315"))
-	else:
-		map_button(footer, "开始学习" if mode_wins(course) == 0 else "继续学习", resume_route, Color("#9e5315"))
+	clear_page()
+	var route := ROUTE_SCENE.instantiate() as SkyRoute
+	var completed_counts: Array[int] = []
+	for i in IceChapter.CHAPTER_COUNT:
+		completed_counts.append(chapter_completed(i))
+	add_child(route)
+	route.chapter_requested.connect(open_chapter)
+	route.course_requested.connect(switch_course)
+	route.first_changed.connect(func(first: int): chapter_slide = first)
+	route.guide_requested.connect(open_guide)
+	route.achievements_requested.connect(open_achievements)
+	route.home_requested.connect(show_landing)
+	route.toggle_requested.connect(toggle_ai)
+	route.demo_requested.connect(toggle_demonstration)
+	route.practice_requested.connect(show_practice)
+	route.resume_requested.connect(resume_route)
+	route.setup(chapter_slide, COURSES, course, completed_counts,
+		"存档读取失败，原文件已保留" if save_warning else progress_text(),
+		profiles.nickname, demonstration, mode_wins(course) > 0)
+	progress_label = route.progress
 
 func toggle_demonstration() -> void:
 	demonstration = not demonstration
@@ -435,10 +363,6 @@ func next_chapter_level(chapter_index: int) -> int:
 		if not completed_by_mode[course].has(IceChapter.level_id(number, chapter_index)):
 			return number
 	return count
-
-func shift_chapters(delta: int) -> void:
-	chapter_slide = clampi(chapter_slide + delta, 0, IceChapter.FIRST_AI - 4)
-	show_map()
 
 func toggle_ai() -> void:
 	if chapter_slide == IceChapter.FIRST_AI:
