@@ -1,7 +1,7 @@
 [gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/blue_fin_tripo_preview.gd" id="1"]
-[ext_resource type="PackedScene" path="res://assets/characters/blue-fin-tripo.glb" id="2"]
+[ext_resource type="PackedScene" path="res://assets/characters/blue-fin-tripo-rigged.glb" id="2"]
 
 [sub_resource type="Environment" id="Environment_preview"]
 background_mode = 1

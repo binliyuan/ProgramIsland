@@ -107,3 +107,5 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cp
 `lesson_parser.gd` 和 `lesson_runtime.gd` 解析并执行教学语言，`program.gd` 生成棋盘动作，`board.gd` 播放动作，`campaign_rules.gd` 负责判定和计分。`main.gd` 负责导航、编辑和进度。
 
 字体 `assets/fonts/NotoSansSC.ttf` 使用 SIL Open Font License，许可证见同目录 `OFL-NotoSansSC.txt`。
+
+棋盘与 `BlueFinTripoPreview.tscn` 共用 `assets/characters/blue-fin-tripo-rigged.glb`。未绑骨的原模型保存在 `art-source/blue-fin/`，供 `tools/rig_tripo_character.py` 重新绑定骨骼。Web 和 Android 导出时会跳过原模型、独立预览场景和测试工具。
