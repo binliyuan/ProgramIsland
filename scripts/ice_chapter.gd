@@ -25,7 +25,7 @@ const SUBJECTS := [
 	"运动与转向", "循环结构", "变量与运算", "分支结构", "循环嵌套", "数列", "函数",
 	"列表与递推", "函数进阶", "递归函数", "迷宫算法", "数据标注", "参数调优", "数据调优"
 ]
-const AI_TITLES := ["灯塔寻踪", "观星雪塔", "AI 雨林守护"]
+const AI_TITLES := ["灯塔寻踪", "观星雪塔", "天树归途"]
 
 static func chapter_title(chapter: int) -> String:
 	match chapter:

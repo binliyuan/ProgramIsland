@@ -52,7 +52,7 @@ const WORDS := {
 	"星河迷宫": ["星河迷宮", "Starlit Maze"],
 	"灯塔寻踪": ["燈塔尋蹤", "Beacon Harbor"],
 	"观星雪塔": ["觀星雪塔", "Stargazer Spire"],
-	"AI 雨林守护": ["AI 雨林守護", "AI Jungle Patrol"],
+	"天树归途": ["天樹歸途", "Sky Tree Road"],
 	"运动与转向": ["運動與轉向", "Moves & turns"],
 	"循环结构": ["迴圈結構", "Loops"],
 	"变量与运算": ["變數與運算", "Variables & math"],
@@ -109,9 +109,9 @@ const INTROS := [
 	["雪塔上，精灵用望远镜找到了天树！\n调调学习率，看小车能不能认得更准。",
 	 "雪塔上，精靈用望遠鏡找到了天樹！\n調調學習率，看小車能不能認得更準。",
 	 "The sprite spies the Sky Tree! Tune the learning rate and check the rover's accuracy."],
-	["雨夜里谁撑着伞？\n检查图片里漏掉的标注，再训练一次小车。",
-	 "雨夜裡誰撐著傘？\n檢查圖片裡漏掉的標註，再訓練一次小車。",
-	 "Who has an umbrella in the rain? Add any missing labels and train your rover again."],
+	["补齐雨后路口的标注，重新训练小车。\n看，天树下就是种子精灵的家！",
+	 "補齊雨後路口的標註，重新訓練小車。\n看，天樹下就是種子精靈的家！",
+	 "Fix missing labels and retrain the rover. The sprite is home under the Sky Tree!"],
 ]
 
 static func word(key: String, language: int) -> String:
