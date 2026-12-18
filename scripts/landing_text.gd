@@ -39,7 +39,7 @@ const WORDS := {
 	"无法读取这个档案，请先用游客模式": ["無法讀取這個檔案，請先用訪客模式", "Can't load profile. Try guest mode."],
 	"口令不对，再试一次吧": ["密碼不對，再試一次吧", "Wrong PIN. Try again."],
 	"无法保存本机档案，请检查存储空间": ["無法儲存本機檔案，請檢查儲存空間", "Can't save. Check your storage."],
-	"南极科考": ["南極科考", "Polar Quest"],
+	"雪芽初航": ["雪芽初航", "Snowbud Voyage"],
 	"南极危机": ["南極危機", "Ice Rescue"],
 	"雨林守护": ["雨林守護", "Jungle Patrol"],
 	"火山探秘": ["火山探祕", "Lava Trails"],
@@ -70,9 +70,9 @@ const WORDS := {
 }
 
 const INTROS := [
-	["跟着企鹅的脚印，指挥机器人前进、转弯，\n找到冰原上的金色信标。",
-	 "跟著企鵝的腳印，指揮機器人前進、轉彎，\n找到冰原上的金色信標。",
-	 "Follow the penguin tracks and steer your robot across the ice to the golden beacon."],
+	["雪树发芽了，小芽遇见迷路的种子精灵。\n跟着企鹅脚印，带机器人前进、转弯！",
+	 "雪樹發芽了，小芽遇見迷路的種子精靈。\n跟著企鵝腳印，帶機器人前進、轉彎！",
+	 "Sprout meets a lost seed sprite. Steer the robot along the penguin tracks!"],
 	["冰架裂开了，快用循环重复前进和转弯，\n带科考队安全撤离！",
 	 "冰架裂開了，快用迴圈重複前進和轉彎，\n帶科考隊安全撤離！",
 	 "The ice is cracking! Loop your moves and turns to lead the team to safety."],

@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 第一章：南极科考（40 关）
+## 第一章：雪芽初航（40 关）
 ## 知识点：基础指令顺序执行、转向操作、载具控制与地形配合
 ##
 ## 关卡只声明参考解法（ops），地图等由 level_builder 反推生成。
@@ -11,7 +11,7 @@ const LevelBuilder = preload("res://scripts/level_builder.gd")
 const SECTIONS := ["基础操作", "转向练习", "载具移动", "入门考核"]
 const COUNTS := [5, 5, 10, 20]
 const LEVEL_COUNT := 40
-const CHAPTER_TITLE := "南极科考"
+const CHAPTER_TITLE := "雪芽初航"
 const CHAPTER_SUBTITLE := "跟随企鹅的踪迹，在冰原上完成科考任务。"
 
 static func section_for(number: int) -> Vector2i:
