@@ -16,11 +16,15 @@ const NIGHT := [Vector4(510, 403, 14, 125), Vector4(807, 297, 17, 114), Vector4(
 const CENTER := Vector2(640, 400)
 const ORIGIN := Vector3(1.86, 2.05, 5.4)
 const FOV := 37.5
+const LAST_PAGE := Catalog.FIRST_AI - 4
+const STATION_WIDTH := 210.0
+const TRAIL_STEPS := 24
 
 @onready var camera: Camera3D = $Camera
 @onready var route: Node3D = $Route
 
 var islands: Dictionary[int, Node3D] = {}
+var screen_radii: Dictionary[int, float] = {}
 var anchors: Dictionary[int, Vector3] = {}
 var radii: Dictionary[int, float] = {}
 var hero: Node3D
@@ -34,7 +38,7 @@ var _pointer_time := 0.0
 var _flying := 0.0
 var night := false
 var drift := Vector2.ZERO
-var _travel: Tween
+var _trail: MultiMesh
 var view_corner := Vector2.ZERO
 
 func _ready() -> void:
@@ -82,7 +86,7 @@ func set_view(area: Vector2, corner: Vector2) -> void:
 	view_corner = corner
 	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(FOV / 2.0)) * area.y / 800.0))
 
-func set_route(first: int, direction := 0) -> void:
+func set_route(first: int) -> void:
 	focus = -1
 	night = first == Catalog.FIRST_AI
 	var env := camera.environment
@@ -91,46 +95,52 @@ func set_route(first: int, direction := 0) -> void:
 	$Sun.light_energy = 0.35 if night else 0.56
 	$Rim.light_color = Color("#7dfbff") if night else Color("#ffe3a3")
 	$Rim.light_energy = 0.44 if night else 0.235
-	if _travel:
-		_travel.kill()
-	for island in route.get_children():
-		route.remove_child(island)
-		island.queue_free()
-	anchors.clear()
-	radii.clear()
-	islands.clear()
-	var placements := NIGHT if night else DAY
-	for i in placements.size():
-		var slot: Vector4 = placements[i]
-		var index := first + i
-		var island := SkyIslands.build(index)
-		var radius := 2.0 * tan(deg_to_rad(FOV / 2.0)) * slot.z * slot.w / 800.0
-		route.add_child(island)
-		anchors[index] = _station(slot)
-		island.position = anchors[index]
-		radii[index] = radius / 1.50
-		island.scale = Vector3.ONE * radii[index]
-		islands[index] = island
-	_add_trail(placements)
-	route.position.x = direction * 1.85
-	if direction:
-		_travel = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-		_travel.tween_property(route, "position:x", 0.0, 0.42)
+	_build_trail()
+	place_islands(float(first))
 
-func _add_trail(placements: Array) -> void:
-	var beads: Array[Transform3D] = []
-	for i in range(placements.size() - 1):
-		var a: Vector4 = placements[i]
-		var b: Vector4 = placements[i + 1]
-		var start := anchors[islands.keys()[i]]
-		var end := anchors[islands.keys()[i+1]]
-		for step in range(1, 24):
-			var t := step / 24.0
-			var pos := start.lerp(end, t)
-			pos.y += (0.68 if a.y > b.y else -0.68) * sin(t * PI)
-			pos.z -= sin(t * PI) * 0.6
-			var r := 0.041 if step % 4 == 0 else 0.023
-			beads.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * r), pos))
+# 在相邻两站之间连续移动。保留两页重叠的浮岛，只在边缘增减一座。
+func place_islands(page: float) -> void:
+	var start := clampf(page, 0.0, LAST_PAGE) if not night else float(Catalog.FIRST_AI)
+	var left := floori(start)
+	var right := ceili(start) + (NIGHT.size() if night else DAY.size())
+	for index in islands.keys():
+		if index < left or index >= right:
+			if focus == index:
+				focus = -1
+			islands[index].hide()
+			islands[index].queue_free()
+			islands.erase(index)
+			screen_radii.erase(index)
+			anchors.erase(index)
+			radii.erase(index)
+	var slots: Array[Vector4] = []
+	for index in range(left, right):
+		var offset := index - start
+		var slot: Vector4 = NIGHT[index - left] if night else _day_slot(offset)
+		# 首尾越界时整条路线仅水平回弹。
+		slot.x += (start - page) * STATION_WIDTH
+		slots.append(slot)
+		if not islands.has(index):
+			islands[index] = SkyIslands.build(index)
+			route.add_child(islands[index])
+		anchors[index] = _station(slot)
+		screen_radii[index] = slot.w
+		radii[index] = 2.0 * tan(deg_to_rad(FOV / 2.0)) * slot.z * slot.w * edge_scale(offset) / (800.0 * 1.50)
+		islands[index].position = anchors[index]
+		islands[index].scale = Vector3.ONE * radii[index]
+	_update_trail(left, slots, start)
+
+static func edge_scale(offset: float) -> float:
+	return clampf(minf(offset + 1.0, DAY.size() - offset), 0.001, 1.0)
+
+static func _day_slot(offset: float) -> Vector4:
+	var last := DAY.size() - 1
+	var slot_index := clampi(floori(offset), 0, last - 1)
+	var result: Vector4 = DAY[slot_index].lerp(DAY[slot_index + 1], clampf(offset - slot_index, 0, 1))
+	result.x += (offset - clampf(offset, 0, last)) * 140.0
+	return result
+
+func _build_trail() -> void:
 	var quad := SphereMesh.new()
 	quad.radius = 1.0
 	quad.height = 2.0
@@ -140,16 +150,28 @@ func _add_trail(placements: Array) -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_color = Color("#ffdf83") if night else Color("#ffffd2")
 	quad.material = m
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.mesh = quad
-	batch.instance_count = beads.size()
-	for i in beads.size():
-		batch.set_instance_transform(i, beads[i])
+	_trail = MultiMesh.new()
+	_trail.transform_format = MultiMesh.TRANSFORM_3D
+	_trail.mesh = quad
+	_trail.instance_count = DAY.size() * (TRAIL_STEPS - 1)
 	var path := MultiMeshInstance3D.new()
-	path.multimesh = batch
+	path.multimesh = _trail
 	path.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	route.add_child(path)
+
+func _update_trail(left: int, slots: Array[Vector4], page: float) -> void:
+	var bead := 0
+	for i in range(slots.size() - 1):
+		var arc := clampf((slots[i].y - slots[i + 1].y) / 150.0, -1.0, 1.0)
+		var strength := minf(edge_scale(left + i - page), edge_scale(left + i + 1 - page))
+		for step in range(1, TRAIL_STEPS):
+			var t := float(step) / TRAIL_STEPS
+			var pos := anchors[left + i].lerp(anchors[left + i + 1], t)
+			pos += Vector3(0, 0.68 * arc, -0.6) * sin(t * PI)
+			var r := strength * (0.041 if step % 4 == 0 else 0.023)
+			_trail.set_instance_transform(bead, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * r), pos))
+			bead += 1
+	_trail.visible_instance_count = bead
 
 func projected(index: int) -> Vector2:
 	return camera.unproject_position(islands[index].global_position) + view_corner

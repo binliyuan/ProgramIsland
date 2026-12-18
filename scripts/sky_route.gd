@@ -22,6 +22,11 @@ const DEEP := Color("#0d354de6")
 const CREAM := Color("#fffbee")
 const AQUA := Color("#0e756f")
 const GOLD := Color("#ffdf96")
+const NO_POINTER := -1
+const MOUSE_POINTER := -2
+const TAP_SLOP := 12.0
+const SWIPE_DISTANCE := 60.0
+enum Gesture { TAP, HORIZONTAL, VERTICAL }
 
 @onready var stage: Control = $Stage
 @onready var hud: Control = $Stage/Overlay
@@ -38,8 +43,14 @@ var following: Button
 var route_range: Label
 var progress: Label
 var start: Button
-var touch_start: Vector2
-var pointer_down := false
+var greet: Button
+var _pointer := NO_POINTER
+var _origin: Vector2
+var _target: Button
+var _gesture := Gesture.TAP
+var _page := 0.0
+var _drag_from := 0.0
+var _slide: Tween
 var previous_aspect: Window.ContentScaleAspect
 var sky_corner := Vector2.ZERO
 
@@ -47,6 +58,7 @@ func _ready() -> void:
 	previous_aspect = get_window().content_scale_aspect
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	resized.connect(_layout)
+	get_window().focus_exited.connect(_cancel_drag)
 	_layout()
 	if OS.has_feature("web"):
 		$Stage/View/Viewport.msaa_3d = Viewport.MSAA_2X
@@ -55,6 +67,7 @@ func _exit_tree() -> void:
 	get_window().content_scale_aspect = previous_aspect
 
 func _layout() -> void:
+	_cancel_drag()
 	var ratio := minf(size.x / 1280, size.y / 800)
 	if ratio <= 0.0:
 		return
@@ -80,7 +93,10 @@ func setup(page: int, modes: Array, current: int, wins: Array[int], progress_tex
 	sky.texture = Art.sky(true) if night else SKY
 	_build_header(modes, current, progress_text, nickname)
 	_build_controls(returning)
-	_refresh_islands(0)
+	world.set_route(first)
+	_page = float(first)
+	_sync_markers()
+	_update_range()
 	ui.ornament(stage, "pollen")
 
 func _pill(parent: Control, rect: Rect2, fill := DEEP, radius := 23) -> Panel:
@@ -136,6 +152,8 @@ func _build_header(modes: Array, current: int, status: String, nickname: String)
 	heading.add_theme_constant_override("outline_size", 4)
 	var caption := ui.label(hud, Rect2(37, 156, 405, 32), 17, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
 	caption.text = "选择一座浮岛，查看完整解法" if demo else "点击浮岛，和小芽一起出发"
+	if not night:
+		caption.text = "左右滑动浏览，点击浮岛查看解法" if demo else "左右滑动浏览，点击浮岛出发"
 	caption.add_theme_color_override("font_outline_color", Color("#185074bf"))
 	caption.add_theme_constant_override("outline_size", 5)
 	var tally := _pill(hud, Rect2(932, 90, 316, 42), Color("#123953cc"))
@@ -149,7 +167,7 @@ func _build_header(modes: Array, current: int, status: String, nickname: String)
 		player.add_theme_constant_override("outline_size", 4)
 
 func _build_controls(returning: bool) -> void:
-	var greet := ui.button(hud, "Greet", Rect2(106, 220, 255, 443), world.greet, 14, CREAM, Color.TRANSPARENT)
+	greet = ui.button(hud, "Greet", Rect2(106, 220, 255, 443), world.greet, 14, CREAM, Color.TRANSPARENT)
 	greet.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 	greet.tooltip_text = "和小芽打招呼"
 	_action("CourseToggle", "浮岛航线" if night else "AI 星光航线",
@@ -181,41 +199,64 @@ func _start_route() -> void:
 		resume_requested.emit()
 
 func shift(step: int) -> void:
-	if night:
+	if night or _pointer != NO_POINTER:
 		return
-	var next := clampi(first + step, 0, Catalog.FIRST_AI - 4)
-	if next == first:
+	var next := clampi(first + step, 0, World.LAST_PAGE)
+	if next != first:
+		first = next
+		first_changed.emit(first)
+		_update_range()
+	if _slide:
+		_slide.kill()
+	if _page == first:
 		return
-	first = next
-	first_changed.emit(first)
-	_refresh_islands(signi(step))
+	_slide = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_slide.tween_method(_set_page, _page, float(first), 0.26 if step else 0.18)
 
-func _refresh_islands(direction: int) -> void:
-	for button in markers.values():
-		hud.remove_child(button)
-		button.queue_free()
-	markers.clear()
-	world.set_route(first, direction)
+func _set_page(value: float) -> void:
+	if _page == value:
+		return
+	_page = value
+	world.place_islands(_page)
+	_sync_markers()
+
+func _sync_markers() -> void:
+	for index in markers.keys():
+		if not world.islands.has(index):
+			hud.remove_child(markers[index])
+			markers[index].queue_free()
+			markers.erase(index)
 	for index in world.islands:
-		_make_marker(index)
-	if not night:
-		previous.disabled = first == 0
-		following.disabled = first == Catalog.FIRST_AI - 4
-		previous.modulate.a = 0.4 if previous.disabled else 1.0
-		following.modulate.a = 0.4 if following.disabled else 1.0
-		route_range.text = "%02d – %02d  /  %02d" % [first + 1, first + 4, Catalog.FIRST_AI]
+		if not markers.has(index):
+			_make_marker(index)
+		var item := markers[index]
+		var radius := world.screen_radii[index]
+		var tag := item.get_node("Tag") as Panel
+		var visibility := 1.0 if night else World.edge_scale(index - clampf(_page, 0, World.LAST_PAGE))
+		item.size.y = radius * 2.0 + 71
+		tag.position.y = radius * (1.17 + 0.83 * visibility) - 4.0
+		tag.scale = Vector2.ONE * lerpf(0.65, 1.0, visibility)
+		item.modulate.a = visibility
 	_update_labels()
 
+func _update_range() -> void:
+	if not night:
+		previous.disabled = first == 0
+		following.disabled = first == World.LAST_PAGE
+		previous.modulate.a = 0.4 if previous.disabled else 1.0
+		following.modulate.a = 0.4 if following.disabled else 1.0
+		route_range.text = "%02d – %02d  /  %02d" % [first + 1, first + World.DAY.size(), Catalog.FIRST_AI]
+
 func _make_marker(index: int) -> void:
-	var slot: Vector4 = World.NIGHT[index-first] if night else World.DAY[index-first]
 	var w := 202.0 if night else 186.0
-	var radius := slot.w
+	var radius := world.screen_radii[index]
 	var entry := ui.button(hud, "Chapter%d" % index, Rect2(0, 0, w, radius * 2.0 + 71),
 		chapter_requested.emit.bind(index), 16, CREAM, Color.TRANSPARENT)
 	markers[index] = entry
 	entry.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 	var tag := _pill(entry, Rect2(0, radius * 2 - 4, w, 69), DEEP, 20)
 	tag.name = "Tag"
+	tag.pivot_offset.x = w * 0.5
 	var count := Catalog.chapter_level_count(index)
 	var complete := counts[index] == count
 	var badge := _pill(tag, Rect2(10, 13, 43, 43), GOLD if complete else Color("#fffae6"), 22)
@@ -232,7 +273,7 @@ func _make_marker(index: int) -> void:
 	entry.focus_exited.connect(_hover.bind(index, false))
 
 func _hover(index: int, active: bool) -> void:
-	if not markers.has(index):
+	if not markers.has(index) or (active and _pointer != NO_POINTER and _gesture != Gesture.TAP):
 		return
 	if active:
 		world.focus = index
@@ -244,9 +285,8 @@ func _hover(index: int, active: bool) -> void:
 
 func _update_labels() -> void:
 	for index in markers:
-		var slot: Vector4 = World.NIGHT[index-first] if night else World.DAY[index-first]
 		var button := markers[index]
-		button.position = (world.projected(index) - Vector2(button.size.x / 2, slot.w * 1.17)).round()
+		button.position = (world.projected(index) - Vector2(button.size.x / 2, world.screen_radii[index] * 1.17)).round()
 
 func _process(_delta: float) -> void:
 	if not is_node_ready():
@@ -256,18 +296,85 @@ func _process(_delta: float) -> void:
 	_update_labels()
 
 func _input(event: InputEvent) -> void:
-	if night or not is_node_ready() or not is_instance_valid(following):
+	if not is_node_ready() or not is_instance_valid(greet):
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventKey and event.pressed and not event.echo and not night:
 		if event.keycode in [KEY_LEFT, KEY_RIGHT]:
 			shift(-1 if event.keycode == KEY_LEFT else 1)
 			get_viewport().set_input_as_handled()
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			touch_start = event.position
-			pointer_down = true
-		elif pointer_down:
-			pointer_down = false
-			var diff: Vector2 = event.position - touch_start
-			if absf(diff.x) > 60 and absf(diff.x) > absf(diff.y):
-				shift(-signi(int(diff.x)))
+	elif event is InputEventScreenTouch:
+		_contact(event.index, event, event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_contact(MOUSE_POINTER, event, event.position)
+	elif event is InputEventScreenDrag and event.index == _pointer:
+		_move_pointer(_stage_point(event.position))
+	elif event is InputEventMouseMotion and _pointer == MOUSE_POINTER and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_move_pointer(_stage_point(event.position))
+		else:
+			_cancel_drag()
+
+func _stage_point(point: Vector2) -> Vector2:
+	return stage.get_global_transform_with_canvas().affine_inverse() * point
+
+func _button_at(point: Vector2) -> Button:
+	for item in markers.values():
+		if item.modulate.a >= 0.5 and item.get_rect().has_point(point):
+			return item
+	return greet if greet.get_rect().has_point(point) else null
+
+# 地图内在松开时区分点按与滑动。顶栏和底栏仍由 Godot 的按钮处理。
+func _contact(id: int, event: InputEvent, position_in_view: Vector2) -> void:
+	var point := _stage_point(position_in_view)
+	if _pointer == NO_POINTER and (not event.is_pressed() or point.y < 115 or point.y >= 700):
+		return
+	get_viewport().set_input_as_handled()
+	# 移动端的触摸可能同时生成模拟鼠标事件，同一手势只处理一次。
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event.is_pressed():
+		if _pointer == NO_POINTER:
+			_pointer = id
+			_origin = point
+			_gesture = Gesture.TAP
+			_target = _button_at(point)
+	elif id == _pointer:
+		if event.is_canceled():
+			_cancel_drag()
+			return
+		_move_pointer(point)
+		_pointer = NO_POINTER
+		var target := _target
+		_target = null
+		if _gesture == Gesture.HORIZONTAL:
+			var dx := point.x - _origin.x
+			shift(-int(signf(dx)) if absf(dx) >= SWIPE_DISTANCE else 0)
+		elif _gesture == Gesture.TAP and is_instance_valid(target) and target == _button_at(point):
+			target.pressed.emit()
+
+func _move_pointer(point: Vector2) -> void:
+	var offset := point - _origin
+	if _gesture == Gesture.TAP:
+		if offset.length() < TAP_SLOP:
+			return
+		_target = null
+		_gesture = Gesture.HORIZONTAL if absf(offset.x) > absf(offset.y) else Gesture.VERTICAL
+		if world.focus >= 0:
+			_hover(world.focus, false)
+		if _gesture == Gesture.HORIZONTAL and not night:
+			if _slide:
+				_slide.kill()
+			_drag_from = _page
+	if _gesture != Gesture.HORIZONTAL or night:
+		return
+	var page := clampf(_drag_from - offset.x / World.STATION_WIDTH, first - 1, first + 1)
+	var edge := clampf(page, 0.0, World.LAST_PAGE)
+	_set_page(edge + (page - edge) * 0.16)
+
+func _cancel_drag() -> void:
+	if _pointer == NO_POINTER:
+		return
+	_pointer = NO_POINTER
+	_target = null
+	if _gesture == Gesture.HORIZONTAL:
+		shift(0)
