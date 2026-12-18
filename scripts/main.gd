@@ -32,6 +32,8 @@ const CppCourse = preload("res://scripts/cpp_course.gd")
 const COURSES := ["图形化", "Python", "C++"]
 const SAVE_KEYS := ["blocks_completed", "python_completed", "cpp_completed"]
 const Landing = preload("res://scripts/landing.gd")
+const IslandMusic := preload("res://scripts/island_music.gd")
+const MusicButton := preload("res://scripts/music_button.gd")
 const BlockWorkspace = preload("res://scripts/block_workspace.gd")
 const Board = preload("res://scripts/board.gd")
 const Program = preload("res://scripts/program.gd")
@@ -122,6 +124,7 @@ var paused := false
 var queued_steps := 0
 var save_path := SAVE
 var guest_path: String
+var music := IslandMusic.new()
 var profiles := PlayerProfiles.new()
 var active_level := {}
 var training_button: Button
@@ -134,8 +137,20 @@ var chapter := 0
 func _ready() -> void:
 	get_window().title = Landing.BRAND
 	guest_path = save_path
+	# 内部节点不参与 clear_page() 的页面清理，也不改变首页和地图的子节点顺序。
+	add_child(music, false, Node.INTERNAL_MODE_BACK)
+	music.setup(guest_path)
 	load_progress()
 	show_landing()
+
+func _music_button(parent: Control = null, at := Vector2.ZERO) -> MusicButton:
+	var toggle := MusicButton.new()
+	toggle.button_pressed = music.enabled
+	toggle.toggled.connect(music.set_enabled)
+	if parent:
+		parent.add_child(toggle)
+		toggle.position = at
+	return toggle
 
 func load_progress() -> void:
 	completed = {}
@@ -178,6 +193,7 @@ func enter_island(destination: int) -> void:
 		open_chapter(destination)
 
 func show_landing() -> void:
+	music.select_track(music.route)
 	demonstration = false
 	profiles.setup(guest_path)
 	for child in get_children():
@@ -185,6 +201,7 @@ func show_landing() -> void:
 		child.queue_free()
 	var landing := Landing.new()
 	landing.profiles = profiles
+	landing.music_button = _music_button()
 	add_child(landing)
 	landing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	landing.adventure_requested.connect(enter_island)
@@ -324,6 +341,7 @@ func map_button(parent: Node, caption: String, action: Callable, fill: Color) ->
 	return item
 
 func show_map() -> void:
+	music.select_track(music.route)
 	if is_instance_valid(editor):
 		remember()
 	clear_page()
@@ -346,6 +364,7 @@ func show_map() -> void:
 		"存档读取失败，原文件已保留" if save_warning else progress_text(),
 		profiles.nickname, demonstration, mode_wins(course) > 0)
 	progress_label = route.progress
+	_music_button(route.hud, Vector2(838, 29))
 
 func toggle_demonstration() -> void:
 	demonstration = not demonstration
@@ -398,6 +417,7 @@ func open_chapter(chapter_index: int) -> void:
 	show_ice_chapter()
 
 func show_ice_chapter(section_index := -1, return_to := 0) -> void:
+	music.select_track(music.route)
 	if is_instance_valid(editor):
 		remember()
 	clear_page()
@@ -410,14 +430,17 @@ func show_ice_chapter(section_index := -1, return_to := 0) -> void:
 	trail.exit_demo_requested.connect(toggle_demonstration)
 	trail.setup(chapter, section_index, next_chapter_level(chapter),
 		completed_by_mode[course], energy_by_mode[course], demonstration, level_data, return_to)
+	_music_button(trail.hud, Vector2(876, 28))
 
 func show_panorama() -> void:
+	music.select_track(music.route)
 	var top := base(IceChapter.chapter_title(0))
 	get_child(0).color = Color("#152743")
 	for child in top.get_children():
 		child.hide()
 	map_button(top, "‹ 章节选关", show_ice_chapter, Color("#253b5e"))
 	label(top, IceChapter.chapter_title(0) + "   /   全景地图", 23, Color.WHITE)
+	_music_button(top)
 	var scroll := IceExpeditionScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -574,8 +597,10 @@ func level_data(index: int) -> Dictionary:
 	return entry
 
 func show_ai_course() -> void:
+	music.select_track(music.lesson)
 	var top := base("AI 章节")
 	page_background(JourneyArt.sky(true))
+	_music_button(top)
 	button(top, "返回编程课程", show_map)
 	var lesson := column(panel(root_box))
 	label(lesson, "数据标注 · 灯塔观测", 28)
@@ -770,6 +795,7 @@ func open_level(index: int) -> void:
 	paused = false
 	queued_steps = 0
 	printed.clear()
+	music.select_track(music.lesson)
 	var top := base(COURSES[course] + "训练区")
 	page_background(JourneyArt.sky(true) if chapter >= IceChapter.FIRST_AI else TRAINING_SKY)
 	root_box.add_theme_constant_override("separation", 9)
@@ -778,6 +804,7 @@ func open_level(index: int) -> void:
 	brand.add_theme_color_override("font_color", BoardView.PAPER)
 	brand.add_theme_font_override("font", SproutUI.new().bold)
 	progress_label.add_theme_color_override("font_color", BoardView.GOLD)
+	_music_button(top)
 	_lesson_button(button(top, "知识库", open_guide))
 	if chapter_number > 0:
 		var section := IceChapter.section_for(chapter_number, chapter)

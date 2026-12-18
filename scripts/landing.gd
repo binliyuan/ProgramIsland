@@ -9,6 +9,7 @@ const Profiles := preload("res://scripts/player_profiles.gd")
 const Gallery := preload("res://scripts/landing_gallery.gd")
 const Copy := preload("res://scripts/landing_text.gd")
 const UI := preload("res://scripts/sprout_ui.gd")
+const MusicButton := preload("res://scripts/music_button.gd")
 const LANGUAGES := ["简体中文", "繁體中文", "English"]
 
 var profiles: Profiles
@@ -27,6 +28,7 @@ var switch_mode: Button
 var adventure: Button
 var gallery := Gallery.new()
 var locale_menu := MenuButton.new()
+var music_button: MusicButton
 var language := 0
 var creating := false
 var error := ""
@@ -53,10 +55,14 @@ func _ready() -> void:
 	ui.place(content, logo, Rect2(80, 19, 432, 150))
 	build_form()
 	build_language_menu()
+	if music_button:
+		content.add_child(music_button)
 	gallery.ui = ui
 	gallery.preview_changed.connect(func(opened: bool):
 		form.visible = not opened
-		locale_menu.visible = not opened)
+		locale_menu.visible = not opened
+		if music_button:
+			music_button.visible = not opened)
 	gallery.chapter_chosen.connect(func(_index: int): refresh_hint())
 	ui.place(content, gallery, Rect2(0, 0, 1280, 800))
 	select_language(language)
@@ -74,6 +80,8 @@ func layout() -> void:
 	content.position = (size - content.size * ratio) * 0.5
 	var area := Rect2(-content.position / ratio, size / ratio)
 	locale_menu.position = Vector2(area.end.x - 187, area.position.y + 32)
+	if music_button:
+		music_button.position = locale_menu.position - Vector2(music_button.size.x + 10, 0)
 	gallery.dim.position = area.position
 	gallery.dim.size = area.size
 
@@ -195,6 +203,8 @@ func build_language_menu() -> void:
 func select_language(index: int) -> void:
 	language = index
 	locale_menu.text = LANGUAGES[index]
+	if music_button:
+		music_button.locale_index = index
 	gallery.language = index
 	gallery.refresh()
 	refresh_form()

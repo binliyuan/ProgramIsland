@@ -5,6 +5,7 @@
 - 第一次玩可点「创建档案」，取一个昵称，设置四位数字口令。下次输入昵称和口令即可继续。在地图右上角点「退出登录」可切换档案。口令仅用于区分本机档案，存档未加密，请勿使用真实姓名或重要密码。
 - 「游客进入」沿用原来的 `user://progress.cfg`。工程内部名称保留为「编程岛」，以便找到原有进度。每个新档案单独保存课程、通关记录、能量和模型成绩。Web 版的进度保存在当前浏览器，清除站点数据会删除本机档案。
 - 首页下方的关卡介绍每 6.5 秒换一章。可暂停、点箭头或菱形切换。点图查看任务，点「选择本章」，登录或游客进入后直达该章。未选章节时进入浮岛航线。
+- 点击顶栏的音符可关闭或恢复背景音乐。音乐偏好保存在本机的 `user://progress.cfg.audio.cfg`，游客与本机档案共用，不改变通关记录。
 
 新存档默认使用 Python。每章可单独开始，章内按顺序解锁。
 
@@ -13,6 +14,8 @@
 ## 天树之旅
 
 小芽在冰原上遇到一只迷路的种子精灵。跟着它飞过的地方学习编程，最后带它回到天树。点首页插画可以读每章的小故事。
+
+首页、浮岛航线和选关页播放[《云端启航》](assets/music/cloud_voyage.mp3)。进入关卡或独立练习后，音乐渐变为[《小芽的思考时间》](assets/music/quiet_thinking.mp3)。两首纯音乐均由 MiniMax Music 3.0 生成，随游戏离线播放。连续换关时音乐不会重新开始。
 
 在观景崖上点一下小芽，他会挥手打招呼。把鼠标停在浮岛上，小芽会抬手指路，种子精灵会飞向那座岛。点击浮岛或章名进入选关。
 
@@ -95,6 +98,7 @@ godot --headless --path . -s tools/verify_walkthrough.gd
 godot --headless --path . -s tools/verify_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_navigation.gd
+godot --headless --path . --fixed-fps 60 -s tools/smoke_music.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_sky_route.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_chapter_trail.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_board_orbit.gd -- --all
@@ -112,6 +116,7 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cp
 - `smoke_board_orbit.gd` 验证闯关镜头、地图缩放、触屏手势、俯视坐标和运行后的视角。带 `--all` 时逐关检查全部 920 关的模型、地标和各角度下的路线取景。
 - `test_player_profiles.gd` 检查档案创建、口令校验和路径隔离。`smoke_landing.gd` 通过界面点击验证三语轮播、选章、注册、登录与游客存档切换。
 - `smoke_navigation.gd` 测试点选、跳转、失败重试、成绩隔离和存档迁移。AI 界面鼠标测试在 `smoke_ai_lab.gd` 中。
+- `smoke_music.gd` 检查两首曲子的循环设置、连续播放、切页淡化、顶栏开关与重启后的静音状态。
 - Web 和 Android 使用现有导出预设。导出 Web 后需通过 HTTP 服务打开。仓库中历史 APK 需要重新导出才能包含本版本。
 
 ## 开发入口
