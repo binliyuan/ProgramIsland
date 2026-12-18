@@ -6,10 +6,9 @@ const IceExpeditionScroll = preload("res://scripts/ice_expedition_scroll.gd")
 const Rules = preload("res://scripts/campaign_rules.gd")
 const WorldBackdrop = preload("res://scripts/world_backdrop.gd")
 const GridInspector = preload("res://scripts/grid_inspector.gd")
-const LevelPreview = preload("res://scripts/level_preview.gd")
+const CHAPTER_TRAIL = preload("res://scenes/ChapterTrail.tscn")
 const AILab = preload("res://scripts/ai_lab.gd")
 const IceChapter = preload("res://scripts/ice_chapter.gd")
-const CourseIsland = preload("res://scripts/course_island.gd")
 const CRYSTAL_VIDEO := "res://assets/tutorials/crystal-collection.mp4"
 const ANSWERS := [
 	"前进 3 步。",
@@ -396,152 +395,19 @@ func open_chapter(chapter_index: int) -> void:
 		chapter_slide = clampi(chapter - 1, 0, IceChapter.FIRST_AI - 4)
 	show_ice_chapter()
 
-func show_ice_chapter(section_index := -1) -> void:
+func show_ice_chapter(section_index := -1, return_to := 0) -> void:
 	if is_instance_valid(editor):
 		remember()
-	var sections := IceChapter.chapter_sections(chapter)
-	var counts := IceChapter.chapter_counts(chapter)
-	var next := next_chapter_level(chapter)
-	if section_index < 0 or section_index >= sections.size():
-		section_index = IceChapter.section_for(next, chapter).x
-	var title := IceChapter.chapter_title(chapter)
-	var top := base(title)
-	page_background(JourneyArt.sky(chapter >= IceChapter.FIRST_AI))
-	for child in top.get_children():
-		child.hide()
-	var bar := panel(top, Color("#192440"), 12)
-	expand(bar)
-	var nav := row(bar)
-	map_button(nav, "‹ 浮岛航线", show_map, Color("#344a73")).name = "BackToMap"
-	var picker := OptionButton.new()
-	picker.add_theme_font_size_override("font_size", 18)
-	for index in IceChapter.CHAPTER_COUNT:
-		picker.add_item("%02d   %s" % [index + 1, IceChapter.chapter_title(index)])
-	picker.select(chapter)
-	picker.item_selected.connect(open_chapter)
-	nav.add_child(picker)
-	expand(label(nav, IceChapter.chapter_subtitle(chapter), 18, Color("#a6c9ff")))
-	var energy := 0
-	var count := IceChapter.chapter_level_count(chapter)
-	for n in range(1, count + 1):
-		energy += int(energy_by_mode[course].get(IceChapter.level_id(n, chapter), 0))
-	var maximum := count * (7 if chapter >= IceChapter.FIRST_AI else 3)
-	label(nav, "本章 %d/%d    能量 %s/%d" % [chapter_completed(chapter), count,
-		Rules.units(energy), maximum], 16, Color("#ffda92")).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	if demonstration:
-		map_button(nav, "退出演示", toggle_demonstration, Color("#7953ad"))
-	elif chapter == 0:
-		map_button(nav, "全景地图", show_panorama, Color("#4565a2"))
-	var content := row(root_box)
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var rail := column(panel(content, Color("#172749f5"), 18), 12)
-	rail.get_parent().custom_minimum_size.x = 235
-	label(rail, "学习路线", 22, Color.WHITE)
-	var first := 1
-	var selected_first := 1
-	for section in sections.size():
-		var won := 0
-		var amount := int(counts[section])
-		for n in range(first, first + amount):
-			won += int(completed_by_mode[course].has(IceChapter.level_id(n, chapter)))
-		var active := section == section_index
-		if active:
-			selected_first = first
-		var tab := button(rail, "%s   %d/%d" % [sections[section], won, amount], show_ice_chapter.bind(section))
-		tab.name = "Section%d" % section
-		tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		tab.add_theme_stylebox_override("normal", style(Color("#3973d4") if active else Color("#29416a"), 10, 13))
-		tab.add_theme_stylebox_override("hover", style(Color("#456db0"), 10, 13))
-		tab.add_theme_color_override("font_color", Color.WHITE)
-		tab.add_theme_color_override("font_hover_color", Color.WHITE)
-		first += amount
-	var island := CourseIsland.new(chapter)
-	island.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	island.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rail.add_child(island)
-	var target := selected_first if demonstration else next
-	map_button(rail, ("本节演示  ·  %02d" if demonstration else "继续学习  ·  %02d") % target,
-		open_level.bind(IceChapter.level_id(target, chapter)), Color("#af611f"))
-	var card := panel(content, Color("#152746f5"), 20)
-	expand(card)
-	var main := column(card, 14)
-	var header := row(main)
-	expand(label(header, sections[section_index], 24, Color.WHITE))
-	label(header, "绿色起点    金色终点    紫色晶体", 14, Color("#bdd0eb"))
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.columns = 5
-	expand(grid)
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	scroll.add_child(grid)
-	var preview_title: Label
-	var preview_task: Label
-	var preview_metrics: Label
-	var diagram: Control
-	if counts[section_index] <= 10:
-		# 短小节在选关时就能看到完整题干。悬停或键盘聚焦切换预览。
-		var details := panel(main, Color("#20385b"), 24)
-		details.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		details.size_flags_stretch_ratio = 1.2 if counts[section_index] <= 5 else 0.7
-		var info := row(details)
-		diagram = LevelPreview.new(IceChapter.build_id(IceChapter.level_id(selected_first, chapter)))
-		diagram.custom_minimum_size = Vector2(196, 110)
-		info.add_child(diagram)
-		var description := column(info, 12)
-		description.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		expand(description)
-		preview_title = label(description, "", 21, Color("#ffcf87"))
-		preview_task = label(description, "", 17, Color("#e7f1ff"))
-		preview_task.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		preview_metrics = label(description, "", 15, Color("#9bcaff"))
-	var focus_tile: Button
-	for n in range(selected_first, selected_first + int(counts[section_index])):
-		var id := IceChapter.level_id(n, chapter)
-		var lesson := level_data(id) if diagram else IceChapter.build_id(id)
-		var won := completed_by_mode[course].has(id)
-		var available := demonstration or won or n <= next
-		var tile := button(grid, "", open_level.bind(id))
-		expand(tile)
-		tile.name = "Level%d" % id
-		tile.disabled = not available
-		tile.custom_minimum_size = Vector2(94, 116)
-		tile.tooltip_text = "%s\n%s" % [lesson.name, lesson.task] if available else "完成上一关后解锁"
-		var fill := Color("#564883") if demonstration else (Color("#20695f") if won else Color("#375fa5"))
-		tile.add_theme_stylebox_override("normal", style(fill, 14))
-		tile.add_theme_stylebox_override("hover", style(fill.lightened(0.12), 14))
-		tile.add_theme_stylebox_override("disabled", style(Color("#263957"), 14))
-		var inner := column(tile, 2)
-		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 9)
-		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var state := "能量 " + Rules.units(energy_by_mode[course].get(id, 0)) if won else ("开始" if available else "待解锁")
-		if demonstration:
-			state = "演示"
-		var number := label(inner, "%02d   %s" % [n, state], 14, Color("#ffdd91") if available else Color("#a8b9d7"))
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		inner.add_child(LevelPreview.new(lesson))
-		var name_tag := label(inner, lesson.name, 14, Color.WHITE if available else Color("#a6b7d1"))
-		name_tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		name_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if diagram:
-			var update_preview := func():
-				preview_title.text = "%02d   %s   ·   %s" % [n, lesson.name, lesson.skill]
-				preview_task.text = lesson.task
-				preview_metrics.text = "代码目标 %d 行    步数目标 %d    %s" % [
-					lesson.code_target, lesson.step_target, state]
-				diagram.level = lesson
-				diagram.queue_redraw()
-			tile.mouse_entered.connect(update_preview)
-			tile.focus_entered.connect(update_preview)
-			if n == selected_first or n == next:
-				update_preview.call()
-		if n == next:
-			focus_tile = tile
-	if focus_tile:
-		scroll.ensure_control_visible.call_deferred(focus_tile)
+	clear_page()
+	var trail := CHAPTER_TRAIL.instantiate()
+	add_child(trail)
+	trail.back_requested.connect(show_map)
+	trail.chapter_requested.connect(open_chapter)
+	trail.level_requested.connect(open_level)
+	trail.panorama_requested.connect(show_panorama)
+	trail.exit_demo_requested.connect(toggle_demonstration)
+	trail.setup(chapter, section_index, next_chapter_level(chapter),
+		completed_by_mode[course], energy_by_mode[course], demonstration, level_data, return_to)
 
 func show_panorama() -> void:
 	var top := base(IceChapter.chapter_title(0))
@@ -883,7 +749,7 @@ func open_level(index: int) -> void:
 		button(top, "关卡 %d/%d" % [chapter_number - section.y + 1,
 			IceChapter.chapter_counts(chapter)[section.x]],
 			show_ice_levels.bind(section.x, section.y))
-		button(top, "返回章节", show_ice_chapter.bind(section.x)).name = "BackToChapter"
+		button(top, "返回章节", show_ice_chapter.bind(section.x, chapter_number)).name = "BackToChapter"
 	else:
 		button(top, "返回地图", show_map)
 	var header := row(root_box)

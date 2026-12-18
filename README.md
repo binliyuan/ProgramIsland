@@ -6,17 +6,19 @@
 - 「游客进入」沿用原来的 `user://progress.cfg`。工程内部名称保留为「编程岛」，以便找到原有进度。每个新档案单独保存课程、通关记录、能量和模型成绩。Web 版的进度保存在当前浏览器，清除站点数据会删除本机档案。
 - 首页下方的关卡介绍每 6.5 秒换一章。可暂停、点箭头或菱形切换。点图查看任务，点「选择本章」，登录或游客进入后直达该章。未选章节时进入浮岛航线。
 
-新存档默认使用 Python。点击岛屿可浏览小节和关卡缩略图，绿色表示起点，金色表示信标，紫色表示晶体。每章可单独开始，章内顺序解锁。
+新存档默认使用 Python。每章可单独开始，章内按顺序解锁。
 
 要直接检查任意一关，在地图底部点击「全关演示」，选择课程、章节和小节后进入关卡。演示载入当前语言的完整程序，点击「运行程序」可以暂停、单步或继续回放。AI 演示使用本地标准样本计算模拟成绩。演示不会修改个人通关记录、模型和草稿。点击「退出演示」可返回正常练习。
 
 ## 天树之旅
 
-小芽在冰原上遇到一只迷路的种子精灵。跟着它飞过的地方学习编程，最后带它回到天树。点首页插画可以读每章的小故事，选关页也能看到对应的插画。
+小芽在冰原上遇到一只迷路的种子精灵。跟着它飞过的地方学习编程，最后带它回到天树。点首页插画可以读每章的小故事。
 
 在观景崖上点一下小芽，他会挥手打招呼。把鼠标停在浮岛上，小芽会抬手指路，种子精灵会飞向那座岛。点击浮岛或章名进入选关。
 
 日间航线包含前 11 章。按住鼠标左键拖动地图，或在 Android、iOS 上用单指滑动。向左滑前进一站，向右滑返回一站，轻轻拖动再松开会回到原位。也可用左右方向键和底部箭头翻页。点「AI 星光航线」可在同一页查看第 12 至 14 章。
+
+进入章节后，沿吊桥浏览 3D 浮岛，每座岛对应一关。点顶端的章名切换章节，点小节名直接跳转。每屏最多显示五关，左右拖动可跨小节翻页。鼠标停在岛上或轻点带锁的关卡，可预览任务与立体路线，绿色表示起点，金色表示信标，紫色表示晶体。点已解锁的浮岛即可挑战，返回章节会保留所在页。
 
 主场景通过 [SkyRoute.tscn](scenes/SkyRoute.tscn) 加载 3D 航线。小芽的[本地模型](assets/characters/xiaoya/xiaoya.glb) 根据[正面原画](art-source/xiaoya/xiaoya-front.png)和[三视图](art-source/xiaoya/xiaoya-turnaround.png)制作，在项目根目录执行 `python3 tools/build_xiaoya.py` 可重新生成。GLB 内嵌纹理，原画不单独打包。模型由 9 个网格部件组成，`scripts/route_world.gd` 按节点名称控制挥手和指路动作。可在场景的 `World` 节点更换 `hero_scene`，新模型需以脚底为原点、面向 +Z，高约 1.85 个单位。更换节点名称或骨架后需同步调整动作。
 
@@ -88,6 +90,7 @@ godot --headless --path . -s tools/verify_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_navigation.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_sky_route.gd
+godot --headless --path . --fixed-fps 60 -s tools/smoke_chapter_trail.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode blocks --all
 godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode python --all
 godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cpp --all
@@ -98,6 +101,7 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cp
 - `smoke_campaign.gd` 实例化主场景、代码编辑器、3D 棋盘、AI 面板和结算界面。省略 `--all` 时仅运行每章首尾两关。把 `--all` 换成 `--level 3 40` 可单独回放第 3 章第 40 关。无头回放检查逻辑与动画位置，不做逐帧像素比较。
 - `test_chapter_art.gd` 检查每章插画的裁切范围、比例、像素和三种语言的标题与简介。
 - `smoke_sky_route.gd` 逐一点击 14 座浮岛的屏幕投影位置，验证选章、小芽挥手、精灵引路、课程切换和返回首页。翻页测试覆盖鼠标、触屏、方向键、中途取消、边界回弹和触摸模拟鼠标时的重复输入。
+- `smoke_chapter_trail.gd` 检查 [3D 选关场景](scenes/ChapterTrail.tscn) 的关卡投影、鼠标与触摸翻页、锁定限制及返回位置，在演示模式逐一点击并核对 920 个入口。
 - `test_player_profiles.gd` 检查档案创建、口令校验和路径隔离。`smoke_landing.gd` 通过界面点击验证三语轮播、选章、注册、登录与游客存档切换。
 - `smoke_navigation.gd` 测试点选、跳转、失败重试、成绩隔离和存档迁移。AI 界面鼠标测试在 `smoke_ai_lab.gd` 中。
 - Web 和 Android 使用现有导出预设。导出 Web 后需通过 HTTP 服务打开。仓库中历史 APK 需要重新导出才能包含本版本。

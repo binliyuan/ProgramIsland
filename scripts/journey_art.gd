@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 同一张画用于首页轮播、浮岛航线和章节侧栏。图集末行是两种航线的天空。
+## 首页轮播和故事详情使用章节插画。图集末行是两种航线的天空。
 const COVER := preload("res://scripts/chapter_cover.gdshader")
 const SHEETS := [
 	preload("res://assets/sprout/journey/dawn.png"),
