@@ -9,7 +9,7 @@ const Functions = preload("res://scripts/content/functions.gd")
 const Mazes = preload("res://scripts/content/mazes.gd")
 
 const TITLES := {
-	2: "雨林守护", 3: "火山探秘", 4: "草原重生", 5: "海洋守卫", 6: "城市绿洲",
+	2: "萤火藤林", 3: "火山探秘", 4: "草原重生", 5: "海洋守卫", 6: "城市绿洲",
 	7: "能源新纪元", 8: "未来保卫战", 9: "时空修复", 10: "星际征途",
 }
 const SECTIONS := {
