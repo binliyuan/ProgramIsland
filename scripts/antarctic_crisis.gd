@@ -1,6 +1,6 @@
 extends RefCounted
 
-## 第二章：南极危机（60 关）
+## 第二章：极光回廊（60 关）
 ## 知识点：循环结构、环线路径、折线路径、U 型路径规划
 ##        → 循环体概念、重复任务抽象、路径规划初步
 ##
@@ -13,7 +13,7 @@ const LevelBuilder = preload("res://scripts/level_builder.gd")
 const SECTIONS := ["循环结构", "环线路径", "折线路径", "U型路径"]
 const COUNTS := [10, 10, 20, 20]
 const LEVEL_COUNT := 60
-const CHAPTER_TITLE := "南极危机"
+const CHAPTER_TITLE := "极光回廊"
 const CHAPTER_SUBTITLE := "冰架崩裂，必须沿环线与折返路线转移科考队。"
 
 const LOOP := {"i": "i", "j": "j"}
@@ -315,11 +315,11 @@ static func _specs() -> Array[Dictionary]:
 	 "ops": ["F:2", "J", "C", "R", "F:2", "R", "F:3", "C"]},
 
 	{"name": "极地总攻", "skill": "路径规划综合",
-	 "task": "综合运用循环、折线与 U 型，完成南极危机调查。",
+	 "task": "综合运用循环、折线与 U 型，完成极光回廊调查。",
 	 "hint": "先折线推进，再 U 型折返，最后循环收尾。",
 	 "ops": [loop(2, ["F:2", "R", "F:1", "L"]), "F:2", "R", "F:3", "R", "F:4"]},
 
-	{"name": "南极危机", "skill": "全知识点终结关",
+	{"name": "极光回廊", "skill": "全知识点终结关",
 	 "task": "冰架即将崩裂，用最短的代码把科考队带回信标！",
 	 "hint": "把重复的折返交给循环，把采样交给循环内指令。",
 	 "ops": ["F:2", "C", "R", "F:2", "C", "R", "F:2", "C", "R",
