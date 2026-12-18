@@ -24,7 +24,7 @@ const RunResult = preload("res://scripts/run_result.gd")
 const SCENE_BACKDROP = preload("res://assets/maps/aurora-observatory.png")
 const COURSE_BACKGROUND = preload("res://assets/courses/background.jpg")
 const AI_BACKGROUND = preload("res://assets/courses/ai_background.jpg")
-const COURSE_LOGO = preload("res://assets/courses/logo.png")
+const PlayerProfiles = preload("res://scripts/player_profiles.gd")
 const CommandBook = preload("res://scripts/command_book.gd")
 const BlockCourse = preload("res://scripts/block_course.gd")
 const CppCourse = preload("res://scripts/cpp_course.gd")
@@ -119,6 +119,8 @@ var step_button: Button
 var paused := false
 var queued_steps := 0
 var save_path := SAVE
+var guest_path: String
+var profiles := PlayerProfiles.new()
 var active_level := {}
 var training_button: Button
 var save_warning := false
@@ -128,6 +130,17 @@ var chapter := 0
 
 
 func _ready() -> void:
+	get_window().title = Landing.BRAND
+	guest_path = save_path
+	load_progress()
+	show_landing()
+
+func load_progress() -> void:
+	completed = {}
+	completed_by_mode = [[], [], []]
+	energy_by_mode = [{}, {}, {}]
+	accuracy_by_mode = [{}, {}, {}]
+	course = 1
 	var settings := ConfigFile.new()
 	save_warning = FileAccess.file_exists(save_path) and settings.load(save_path) != OK
 	if not save_warning and FileAccess.file_exists(save_path):
@@ -147,17 +160,32 @@ func _ready() -> void:
 			var key: String = "accuracy" if mode == 1 else SAVE_KEYS[mode] + "_accuracy"
 			accuracy_by_mode[mode] = settings.get_value("ai", key, {})
 	model_accuracy = accuracy_by_mode[course]
-	show_landing()
+
+func enter_island(destination: int) -> void:
+	if save_path != profiles.save_path:
+		save_path = profiles.save_path
+		drafts.clear()
+		blocks.clear()
+		block_history.clear()
+		block_history_index = 0
+		load_progress()
+	chapter_slide = 0
+	if destination < 0:
+		show_map()
+	else:
+		open_chapter(destination)
 
 func show_landing() -> void:
 	demonstration = false
+	profiles.setup(guest_path)
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
 	var landing := Landing.new()
+	landing.profiles = profiles
 	add_child(landing)
 	landing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	landing.adventure_requested.connect(show_map)
+	landing.adventure_requested.connect(enter_island)
 
 func style(fill: Color, radius: int, padding := 0) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()
@@ -228,7 +256,7 @@ func base(section: String) -> HBoxContainer:
 		margins.add_theme_constant_override("margin_" + side, 24)
 	root_box = column(margins, 16)
 	var top := row(root_box)
-	var brand := label(top, "编程岛  /  " + section, 21)
+	var brand := label(top, Landing.BRAND + "  /  " + section, 21)
 	expand(brand)
 	progress_label = label(top, progress_text(), 16, MUTED)
 	return top
@@ -283,10 +311,11 @@ func page_background(texture: Texture2D) -> void:
 
 func screen_logo(parent: Control) -> void:
 	var logo := TextureRect.new()
-	logo.texture = COURSE_LOGO
+	logo.texture = Landing.LOGO
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(108, 46)
+	logo.custom_minimum_size = Vector2(138, 46)
 	parent.add_child(logo)
 
 func map_button(parent: Node, caption: String, action: Callable, fill: Color) -> Button:
@@ -325,7 +354,13 @@ func show_map() -> void:
 	navigation.add_child(spacer)
 	map_button(navigation, "知识库", open_guide, Color("#333956"))
 	map_button(navigation, "我的成就", open_achievements, Color("#333956"))
-	map_button(navigation, "首页", show_landing, Color("#333956"))
+	if not profiles.nickname.is_empty():
+		var player := label(navigation, profiles.nickname, 16, Color("#ffe3a4"))
+		player.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		player.custom_minimum_size.x = 96
+		player.tooltip_text = profiles.nickname
+	map_button(navigation, "首页" if profiles.nickname.is_empty() else "退出登录",
+		show_landing, Color("#333956")).name = "ReturnHome"
 	var intro := row(root_box)
 	var heading := column(intro, 4)
 	expand(heading)

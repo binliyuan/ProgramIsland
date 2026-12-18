@@ -13,6 +13,9 @@ config_version=5
 config/name="编程岛"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7")
+config/icon="res://assets/sprout/seedling.png"
+boot_splash/image="res://assets/sprout/wordmark.png"
+boot_splash/bg_color=Color(0.071, 0.263, 0.329, 1)
 
 [display]
 

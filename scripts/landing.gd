@@ -1,131 +1,203 @@
 extends Control
 
-signal adventure_requested
+signal adventure_requested(destination: int)
 
-const BACKGROUND = preload("res://assets/landing/background.jpg")
-const LOGO = preload("res://assets/landing/logo.png")
-const TRANSLATE = preload("res://assets/landing/translate.svg")
-const TITLES := [
-	preload("res://assets/landing/title.png"),
-	preload("res://assets/landing/title_tw.png"),
-	preload("res://assets/landing/title_en.png")
-]
-const SLIDES := [
-	preload("res://assets/landing/feature_0.jpg"),
-	preload("res://assets/landing/feature_1.jpg"),
-	preload("res://assets/landing/feature_2.jpg"),
-	preload("res://assets/landing/feature_3.jpg"),
-	preload("res://assets/landing/feature_4.jpg"),
-	preload("res://assets/landing/feature_5.jpg"),
-	preload("res://assets/landing/feature_6.jpg")
-]
-const LABELS := [
-	["趣味编程挑战", "Python进阶学习", "C++高阶成长", "次世代AI学习", "权威赛事活动", "自学解析视频", "丰富学科故事"],
-	["趣味程式挑戰", "Python進階學習", "C++高階成長", "次世代AI學習", "權威賽事活動", "自學解析影片", "豐富學科故事"],
-	["Coding Challenges", "Explore Python", "Advanced C++", "Discover AI", "Competitions", "Video Guides", "Explore Stories"]
-]
-const COLORS := ["5079e3", "f4a657", "8fc22d", "eec600", "5abbb4", "bc89f9", "ea829f"]
+const BRAND := "小芽编程岛"
+const BACKGROUND := preload("res://assets/sprout/sky-garden.png")
+const LOGO := preload("res://assets/sprout/wordmark.png")
+const Profiles := preload("res://scripts/player_profiles.gd")
+const Gallery := preload("res://scripts/landing_gallery.gd")
+const Copy := preload("res://scripts/landing_text.gd")
+const UI := preload("res://scripts/sprout_ui.gd")
+const LANGUAGES := ["简体中文", "繁體中文", "English"]
 
-var content: Control
-var title: TextureRect
-var cover: TextureRect
-var tabs: Array[Button] = []
-var locale_menu: MenuButton
+var profiles: Profiles
+var ui := UI.new()
+var content := Control.new()
+var form: Panel
+var nickname: LineEdit
+var pin: LineEdit
+var reveal: Button
+var eye: UI.Ornament
+var heading: Label
+var hint: Label
+var selection: Button
+var submit: Button
+var switch_mode: Button
 var adventure: Button
-var active_slide := 0
+var gallery := Gallery.new()
+var locale_menu := MenuButton.new()
 var language := 0
+var creating := false
+var error := ""
+var previous_aspect: Window.ContentScaleAspect
 
 func _ready() -> void:
-	var background := image(self, BACKGROUND, Rect2(), TextureRect.STRETCH_KEEP_ASPECT_COVERED)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content = Control.new()
-	add_child(content)
-	image(content, LOGO, Rect2(40, 32, 100, 29))
-	title = image(content, TITLES[0], Rect2(434, 37, 412, 34))
-	for index in SLIDES.size():
-		var tab := make_button("", Rect2(270 + 106 * index, 103, 106, 43), Color(COLORS[index]), 0)
-		var tab_style := tab.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
-		tab_style.corner_radius_top_left = 14
-		tab_style.corner_radius_top_right = 14
-		tab.add_theme_stylebox_override("normal", tab_style)
-		tab.pressed.connect(select_slide.bind(index))
-		tabs.append(tab)
-	var frame := Panel.new()
-	frame.position = Vector2(197, 142)
-	frame.size = Vector2(886, 468)
-	content.add_child(frame)
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cover = image(content, SLIDES[0], Rect2(202, 147, 874, 458), TextureRect.STRETCH_KEEP_ASPECT_COVERED)
-	make_button("‹‹", Rect2(116, 353, 42, 42), Color("#242941"), 21).pressed.connect(
-		func(): select_slide(active_slide - 1))
-	make_button("››", Rect2(1122, 353, 42, 42), Color("#242941"), 21).pressed.connect(
-		func(): select_slide(active_slide + 1))
-	adventure = make_button("", Rect2(527, 629, 226, 46), Color("#477cf2"), 23)
-	adventure.pressed.connect(adventure_requested.emit)
-	locale_menu = MenuButton.new()
-	locale_menu.icon = TRANSLATE
-	locale_menu.position = Vector2(1105, 31)
-	locale_menu.size = Vector2(132, 29)
-	locale_menu.add_theme_stylebox_override("normal", pill(Color("#4c78e0"), 5))
-	content.add_child(locale_menu)
-	for caption in ["简体中文", "繁體中文", "English"]:
-		locale_menu.get_popup().add_item(caption)
-	locale_menu.get_popup().id_pressed.connect(select_language)
-	var autoplay := Timer.new()
-	autoplay.wait_time = 2.0
-	add_child(autoplay)
-	autoplay.timeout.connect(func(): select_slide(active_slide + 1))
-	autoplay.start()
-	select_language(0)
-	select_slide(0)
+	# 首页铺满宽屏。进入课程时恢复项目原有的棋盘视口。
+	previous_aspect = get_window().content_scale_aspect
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	var sky := TextureRect.new()
+	sky.texture = BACKGROUND
+	sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	add_child(sky)
+	sky.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	ui.ornament(self, "pollen")
+	ui.place(self, content, Rect2(0, 0, 1280, 800))
+	var logo := TextureRect.new()
+	logo.texture = LOGO
+	logo.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.mouse_filter = MOUSE_FILTER_IGNORE
+	ui.place(content, logo, Rect2(80, 19, 432, 150))
+	build_form()
+	build_language_menu()
+	gallery.ui = ui
+	gallery.preview_changed.connect(func(opened: bool):
+		form.visible = not opened
+		locale_menu.visible = not opened)
+	gallery.chapter_chosen.connect(func(_index: int): refresh_hint())
+	ui.place(content, gallery, Rect2(0, 0, 1280, 800))
+	select_language(language)
 	resized.connect(layout)
 	layout()
 
+func _exit_tree() -> void:
+	get_window().content_scale_aspect = previous_aspect
+
 func layout() -> void:
-	var ratio := minf(size.x / 1280.0, size.y / 720.0)
+	var ratio := minf(size.x / 1280, size.y / 800)
+	if ratio <= 0:
+		return
 	content.scale = Vector2.ONE * ratio
-	content.position = (size - Vector2(1280, 720) * ratio) * 0.5
+	content.position = (size - content.size * ratio) * 0.5
+	var area := Rect2(-content.position / ratio, size / ratio)
+	locale_menu.position = Vector2(area.end.x - 187, area.position.y + 32)
+	gallery.dim.position = area.position
+	gallery.dim.size = area.size
 
-func image(parent: Control, texture: Texture2D, bounds: Rect2,
-		mode := TextureRect.STRETCH_KEEP_ASPECT_CENTERED) -> TextureRect:
-	var result := TextureRect.new()
-	result.texture = texture
-	result.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	result.stretch_mode = mode
-	result.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(result)
-	result.position = bounds.position
-	result.size = bounds.size
-	return result
+func build_form() -> void:
+	form = ui.card(content, Rect2(80, 190, 432, 354))
+	ui.ornament(form, "frame")
+	heading = ui.label(form, Rect2(36, 18, 360, 46), 26, UI.INK, true)
+	nickname = field("Nickname", 81, "person")
+	nickname.max_length = 12
+	nickname.text = profiles.last_nickname()
+	nickname.text_submitted.connect(func(_value: String): pin.grab_focus())
+	pin = field("Pin", 145, "lock")
+	pin.max_length = 4
+	pin.secret = true
+	pin.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	pin.text_submitted.connect(func(_value: String): authenticate())
+	reveal = ui.button(form, "RevealPin", Rect2(345, 148, 46, 44), toggle_pin)
+	eye = ui.ornament(reveal, "hidden")
+	hint = ui.label(form, Rect2(22, 198, 388, 33), 15, UI.MUTED)
+	selection = ui.button(form, "ClearChapter", Rect2(32, 198, 368, 33), clear_chapter, 15)
+	submit = ui.primary(form, "SignIn", Rect2(38, 237, 356, 56), authenticate)
+	switch_mode = ui.button(form, "ChangeMode", Rect2(40, 298, 168, 36), toggle_mode)
+	adventure = ui.button(form, "Guest", Rect2(224, 298, 168, 36), enter_guest, 17, UI.MUTED)
 
-func pill(color: Color, radius: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(radius)
-	return style
+func field(id: String, y: int, icon: String) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.name = id
+	edit.add_theme_font_override("font", ui.regular)
+	edit.add_theme_font_size_override("font_size", 18)
+	edit.add_theme_color_override("font_color", UI.INK)
+	edit.add_theme_color_override("font_placeholder_color", Color("#607d7e"))
+	edit.add_theme_color_override("caret_color", UI.TEAL)
+	edit.add_theme_color_override("selection_color", Color("#6cb7ac"))
+	for state in ["normal", "focus"]:
+		var box := ui.style(Color("#f3f4ea") if state == "normal" else Color.WHITE, 12,
+			Color("#ced8c9") if state == "normal" else UI.TEAL, 1 if state == "normal" else 2)
+		box.content_margin_left = 51
+		box.content_margin_right = 51 if id == "Pin" else 12
+		edit.add_theme_stylebox_override(state, box)
+	ui.place(form, edit, Rect2(38, y, 356, 50))
+	ui.place(form, UI.Ornament.new(icon), Rect2(42, y, 44, 50))
+	edit.text_changed.connect(func(_value: String):
+		error = ""
+		refresh_hint())
+	return edit
 
-func make_button(caption: String, bounds: Rect2, color: Color, radius: int) -> Button:
-	var result := Button.new()
-	result.text = caption
-	result.add_theme_font_size_override("font_size", 15)
-	result.add_theme_stylebox_override("normal", pill(color, radius))
-	result.add_theme_stylebox_override("hover", pill(color.lightened(0.12), radius))
-	result.add_theme_stylebox_override("pressed", pill(color.darkened(0.12), radius))
-	content.add_child(result)
-	result.position = bounds.position
-	result.size = bounds.size
-	return result
+func toggle_pin() -> void:
+	pin.secret = not pin.secret
+	eye.motif = "hidden" if pin.secret else "eye"
+	eye.queue_redraw()
+	reveal.tooltip_text = words("显示口令" if pin.secret else "隐藏口令")
 
-func select_slide(index: int) -> void:
-	active_slide = posmod(index, SLIDES.size())
-	cover.texture = SLIDES[active_slide]
-	for slot in tabs.size():
-		tabs[slot].position.y = 103 if slot == active_slide else 109
+func toggle_mode() -> void:
+	creating = not creating
+	error = ""
+	if not pin.secret:
+		toggle_pin()
+	pin.clear()
+	if creating and nickname.text == profiles.last_nickname():
+		nickname.clear()
+	elif not creating and nickname.text.is_empty():
+		nickname.text = profiles.last_nickname()
+	refresh_form()
+	nickname.grab_focus()
+
+func authenticate() -> void:
+	error = profiles.register(nickname.text, pin.text) if creating else profiles.login(nickname.text, pin.text)
+	if not error.is_empty():
+		refresh_hint()
+		return
+	pin.clear()
+	adventure_requested.emit(gallery.selected)
+
+func enter_guest() -> void:
+	pin.clear()
+	adventure_requested.emit(gallery.selected)
+
+func clear_chapter() -> void:
+	gallery.set_selected(-1)
+
+func refresh_hint() -> void:
+	var chosen := gallery.selected
+	selection.visible = chosen >= 0 and error.is_empty()
+	hint.visible = not selection.visible
+	if selection.visible:
+		selection.text = "%s  ·  %s    ×" % [words("已选"), Copy.title(chosen, language)]
+		selection.tooltip_text = words("取消选择")
+	hint.text = words(error if not error.is_empty() else ("想一个昵称，不用真实姓名" if creating else "进度保存在本机"))
+	hint.add_theme_color_override("font_color", UI.MUTED if error.is_empty() else Color("#ad3d2e"))
+
+func refresh_form() -> void:
+	heading.text = words("创建档案" if creating else "本机登录")
+	heading.add_theme_font_size_override("font_size", 23 if language == 2 else 26)
+	nickname.placeholder_text = words("冒险家昵称")
+	pin.placeholder_text = words("4 位数字口令")
+	reveal.tooltip_text = words("显示口令" if pin.secret else "隐藏口令")
+	submit.text = words("创建并出发" if creating else "开始冒险")
+	switch_mode.text = words("已有档案" if creating else "创建档案")
+	adventure.text = words("游客进入")
+	refresh_hint()
+
+func build_language_menu() -> void:
+	locale_menu.name = "Language"
+	locale_menu.flat = false
+	locale_menu.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	locale_menu.add_theme_font_override("font", ui.regular)
+	locale_menu.add_theme_font_size_override("font_size", 16)
+	for state in ["normal", "hover", "pressed"]:
+		locale_menu.add_theme_stylebox_override(state, ui.style(
+			Color("#113e59c4") if state == "normal" else UI.NAVY, 23, Color("#fff3cac9")))
+	locale_menu.add_theme_color_override("font_color", Color.WHITE)
+	ui.place(content, locale_menu, Rect2(1093, 32, 150, 45))
+	ui.place(locale_menu, UI.Ornament.new("globe", UI.PAPER), Rect2(9, 2, 30, 40))
+	ui.place(locale_menu, UI.Ornament.new("down", UI.PAPER), Rect2(113, 2, 30, 40))
+	for caption in LANGUAGES:
+		locale_menu.get_popup().add_item(caption)
+	locale_menu.get_popup().id_pressed.connect(select_language)
 
 func select_language(index: int) -> void:
 	language = index
-	locale_menu.text = locale_menu.get_popup().get_item_text(index) + " ⌄"
-	title.texture = TITLES[index]
-	adventure.text = ["开始冒险", "開始冒險", "Start Adventure"][index]
-	for slot in tabs.size():
-		tabs[slot].text = LABELS[language][slot]
+	locale_menu.text = LANGUAGES[index]
+	gallery.language = index
+	gallery.refresh()
+	refresh_form()
+
+func words(key: String) -> String:
+	return Copy.word(key, language)
