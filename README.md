@@ -54,6 +54,12 @@
 
 ## 程序调试
 
+左侧 3D 场景与选章页共用小芽、种子精灵和对应章节的浮岛地标。绿色格是起点，金色星标是终点，紫色晶体可以收集。镜头可以水平连续转动 360°，俯仰范围为 16° 至 79°。旋转视角不会改变小芽的朝向或程序的坐标。
+
+- 鼠标左键拖动环视，滚轮缩放。放大后按住右键平移，双击恢复视角。
+- 触屏单指拖动环视，双指捏合缩放，放大后用双指平移。
+- 右下角的按钮依次用于缩小、放大、恢复视角和展开场景。再次点击展开按钮可回到编辑器。运行和重置程序都会保留当前镜头，换关后自动重新取景。
+
 点击「俯视坐标」可查看每格的内容、坐标与当前朝向，也可以在 3D 场景和俯视图间切换。执行时高亮当前代码或积木，点击「暂停」后可单步推进。Python 和 C++ 可以用 `print` 检查变量或位置。输出保留最多 64 行，每行 256 字符。C++ 语句需以分号结尾。
 
 迷宫格子从左上角的 (0, 0) 开始，x 向右增加，y 向下增加。地图层号为 1。以下为 Python 用法。
@@ -91,6 +97,7 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_navigation.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_sky_route.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_chapter_trail.gd
+godot --headless --path . --fixed-fps 60 -s tools/smoke_board_orbit.gd -- --all
 godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode blocks --all
 godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode python --all
 godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cpp --all
@@ -102,6 +109,7 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cp
 - `test_chapter_art.gd` 检查每章插画的裁切范围、比例、像素和三种语言的标题与简介。
 - `smoke_sky_route.gd` 逐一点击 14 座浮岛的屏幕投影位置，验证选章、小芽挥手、精灵引路、课程切换和返回首页。翻页测试覆盖鼠标、触屏、方向键、中途取消、边界回弹和触摸模拟鼠标时的重复输入。
 - `smoke_chapter_trail.gd` 检查 [3D 选关场景](scenes/ChapterTrail.tscn) 的关卡投影、鼠标与触摸翻页、锁定限制及返回位置，在演示模式逐一点击并核对 920 个入口。
+- `smoke_board_orbit.gd` 验证闯关镜头、地图缩放、触屏手势、俯视坐标和运行后的视角。带 `--all` 时逐关检查全部 920 关的模型、地标和各角度下的路线取景。
 - `test_player_profiles.gd` 检查档案创建、口令校验和路径隔离。`smoke_landing.gd` 通过界面点击验证三语轮播、选章、注册、登录与游客存档切换。
 - `smoke_navigation.gd` 测试点选、跳转、失败重试、成绩隔离和存档迁移。AI 界面鼠标测试在 `smoke_ai_lab.gd` 中。
 - Web 和 Android 使用现有导出预设。导出 Web 后需通过 HTTP 服务打开。仓库中历史 APK 需要重新导出才能包含本版本。
@@ -114,4 +122,4 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cp
 
 字体 `assets/fonts/NotoSansSC.ttf` 使用 SIL Open Font License，许可证见同目录 `OFL-NotoSansSC.txt`。
 
-棋盘与 `BlueFinTripoPreview.tscn` 共用 `assets/characters/blue-fin-tripo-rigged.glb`。未绑骨的原模型保存在 `art-source/blue-fin/`，供 `tools/rig_tripo_character.py` 重新绑定骨骼。Web 和 Android 导出时会跳过原模型、独立预览场景和测试工具。
+棋盘的地形、环绕远景、物件和输入分别由 `board_terrain.gd`、`board_horizon.gd`、`board_props.gd` 和 `board_view.gd` 实现。旧版 BlueFin 模型仍可通过 `BlueFinTripoPreview.tscn` 单独预览，未绑骨的原模型保存在 `art-source/blue-fin/`。Web 和 Android 导出时会跳过旧模型、旧棋盘贴图、平面背景脚本、独立预览场景和测试工具。

@@ -1,17 +1,18 @@
 extends Node3D
 
-const DOLL_SCENE = preload("res://assets/characters/blue-fin-tripo-rigged.glb")
-const SNOW = preload("res://assets/maps/snow.webp")
-const ICE = preload("res://assets/maps/ice.webp")
-const GOAL = preload("res://assets/maps/goal.webp")
-const MOSS = preload("res://assets/maps/moss.webp")
-const SANDSTONE = preload("res://assets/maps/sandstone.webp")
-const ROCK = preload("res://assets/maps/rock.webp")
+const DOLL_SCENE = preload("res://assets/characters/xiaoya/xiaoya.glb")
+const Terrain := preload("res://scripts/board_terrain.gd")
+const Horizon := preload("res://scripts/board_horizon.gd")
+const Props := preload("res://scripts/board_props.gd")
+const Spirit := preload("res://scripts/seed_spirit.gd")
+const FOV := 30.0
+const YAW_SPEED := 0.009
+const PITCH_SPEED := 0.007
 const DIRECTIONS := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 var robot: Node3D
 var doll: Node3D
 var mount: Node3D
-var skeleton: Skeleton3D
+var _hand_camera: Node3D
 var joints: Dictionary[String, Node3D] = {}
 var walk_side := 1.0
 
@@ -25,6 +26,15 @@ var camera_pivot: Node3D
 var camera: Camera3D
 var span := Vector2.ONE
 var zoom_factor := 1.0
+var yaw := 0.0
+var pitch := 0.0
+var framing := Vector2.ZERO
+var horizon: Horizon
+var _beacon: MeshInstance3D
+var _spirit: Node3D
+var _goal: Vector2i
+var _time := 0.0
+var _focus := Vector3.ZERO
 var sleds := {}
 var markers := {}
 var current_sled: Node3D
@@ -38,12 +48,11 @@ var start_cell := Vector2i.ZERO
 var robot_position := Vector2i.ZERO
 var heading := 0
 
-func solid(parent: Node3D, shape: Mesh, color: Color, where: Vector3, texture: Texture2D = null) -> MeshInstance3D:
+func solid(parent: Node3D, shape: Mesh, color: Color, where: Vector3) -> MeshInstance3D:
 	var item := MeshInstance3D.new()
 	item.mesh = shape
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
-	material.albedo_texture = texture
 	material.roughness = 0.84
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	item.material_override = material
@@ -51,58 +60,28 @@ func solid(parent: Node3D, shape: Mesh, color: Color, where: Vector3, texture: T
 	item.position = where
 	return item
 
-func box(parent: Node3D, size: Vector3, color: Color, where: Vector3, texture: Texture2D = null) -> MeshInstance3D:
+func box(parent: Node3D, size: Vector3, color: Color, where: Vector3) -> MeshInstance3D:
 	var shape := BoxMesh.new()
 	shape.size = size
-	return solid(parent, shape, color, where, texture)
-
-func ground_surface(where: Vector3, texture: Texture2D) -> void:
-	var surface := PlaneMesh.new()
-	surface.size = Vector2(0.98, 0.98)
-	solid(self, surface, Color("#c7cbd3"), where + Vector3.UP * 0.003, texture)
+	return solid(parent, shape, color, where)
 
 func build(level: Dictionary, index := 0) -> void:
-	tiles.clear()
-	gems.clear()
+	var chapter := clampi(index, 0, 13)
+	_goal = level.goal
 	animals.assign(level.get("animals", {}))
-	animal_nodes.clear()
-	vehicle_tiles.clear()
-	vehicle_cell = Vector2i(-9999, -9999)
-	var biome := [0, 0, 1, 2, 1, 3, 4, 2, 5, 6, 5, 0, 0, 4][index % 14] as int
-	var palettes := [Color("#bfdbea"), Color("#a4bfa5"), Color("#dfb693"), Color("#62bac2"), Color("#66af96"), Color("#7984ad"), Color("#b094cb")]
-	var ground_textures := [ICE, MOSS, SANDSTONE, ICE, MOSS, ROCK, SANDSTONE]
-	step_tint = [Color("#a8edff"), Color("#beed9c"), Color("#ffcb82"), Color("#68fbff"), Color("#9bffc6"), Color("#9fc9ff"), Color("#f8abff")][biome]
-	var sky := WorldEnvironment.new()
-	sky.environment = Environment.new()
-	sky.environment.background_mode = Environment.BG_CLEAR_COLOR
-	sky.environment.background_color = palettes[biome]
-	sky.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	sky.environment.ambient_light_color = Color.WHITE
-	sky.environment.ambient_light_energy = 0.44
-	add_child(sky)
-	var light := DirectionalLight3D.new()
-	add_child(light)
-	light.rotation_degrees = Vector3(-53, -34, 0)
-	light.light_energy = 0.62
-	light.shadow_enabled = true
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-26, 135, 0)
-	fill.light_color = Color("#8fd9ff")
-	fill.light_energy = 0.22
-	add_child(fill)
+	var accents := ["#9defff", "#baa3ff", "#a0e69c", "#ff9c58", "#ffde80", "#6ff6ec", "#ffd5db",
+		"#ffcd73", "#70f9bd", "#ca99ff", "#78d0ff", "#68fbff", "#a9dcff", "#e9e477"]
+	step_tint = Color(accents[chapter])
 	var rect := Rect2i(Vector2i.ZERO, Vector2i.ONE)
-	for y in range(level.map.size()):
-		for x in range(level.map[y].length()):
-			var symbol: String = level.map[y][x]
+	for y in level.map.size():
+		var row: String = level.map[y]
+		for x in row.length():
+			var symbol := row[x]
 			if symbol == ".":
 				continue
 			var point := Vector2i(x, y)
+			rect = rect.expand(point + Vector2i.ONE)
 			if symbol == "^":
-				# 冰裂缝：不可站立，需要跳跃越过，画出裂开的地表
-				rect = rect.expand(point + Vector2i.ONE)
-				var seam := at(point)
-				box(self, Vector3(0.96, 0.16, 0.96), Color("#12324a"),
-					seam + Vector3.DOWN * 0.62, ROCK)
 				continue
 			tiles[point] = true
 			if symbol == "S":
@@ -111,36 +90,18 @@ func build(level: Dictionary, index := 0) -> void:
 			elif symbol == "V":
 				vehicle_tiles[point] = true
 				vehicle_cell = point
-			rect = rect.expand(point + Vector2i.ONE)
-			var spot := at(point)
-			box(self, Vector3(0.98, 0.86, 0.98), palettes[biome], spot + Vector3.DOWN * 0.43, ROCK)
-			var surface: Texture2D = ground_textures[biome]
-			if point == level.goal:
-				surface = GOAL
-			elif biome == 0 and (x + y) % 2 == 0:
-				surface = SNOW
-			ground_surface(spot, surface)
-			if point == level.goal:
-				var beacon := TorusMesh.new()
-				beacon.inner_radius = 0.30
-				beacon.outer_radius = 0.34
-				var ring := solid(self, beacon, Color("#f9bd51"), spot + Vector3.UP * 0.025)
-				var glow := ring.material_override as StandardMaterial3D
-				glow.emission_enabled = true
-				glow.emission = Color("#d58219")
-			if symbol == "*":
+			elif symbol == "*":
 				spawn_crystal(point)
+	add_child(Terrain.build(level, chapter))
+	_place("goal", at(_goal))
+	_beacon = _place("beacon", at(_goal) + Vector3.UP * 0.63)
 	# 被起点/终点/雪橇符号覆盖的晶体，按 gem_cells 补齐
 	for entry in level.get("gem_cells", []):
 		var gem_cell := Vector2i(int(entry[0]), int(entry[1]))
 		if not gems.has(gem_cell):
 			spawn_crystal(gem_cell)
 	for cell: Vector2i in level.get("checkpoints", []):
-		var marker := CylinderMesh.new()
-		marker.top_radius = 0.15
-		marker.bottom_radius = 0.15
-		marker.height = 0.032
-		markers[cell] = solid(self, marker, Color("#3475e8"), at(cell) + Vector3.UP * 0.02)
+		markers[cell] = _place("checkpoint", at(cell))
 	# 企鹅与雪橇
 	for cell: Vector2i in animals:
 		spawn_penguin(cell, String(animals[cell]))
@@ -150,100 +111,105 @@ func build(level: Dictionary, index := 0) -> void:
 	add_child(robot)
 	load_doll()
 	robot.position = at(robot_position)
-	var center := Vector3((rect.size.x - 1) * 0.5, 0, (rect.size.y - 1) * 0.5)
+	if level.has("model_name"):
+		robot.add_child(Props.make("car"))
+		_place("gate", at(_goal))
+		mount.position.y = 0.24
+	span = Vector2(rect.size)
+	_focus = Vector3((span.x - 1) * 0.5, 0.16, (span.y - 1) * 0.5)
+	horizon = Horizon.new()
+	horizon.name = "Horizon"
+	add_child(horizon)
+	horizon.position = _focus
+	horizon.build(chapter, level.get("number", 1), span)
 	camera_pivot = Node3D.new()
+	camera_pivot.name = "Orbit"
 	add_child(camera_pivot)
-	camera_pivot.position = center
+	camera_pivot.position = _focus
 	camera = Camera3D.new()
 	camera_pivot.add_child(camera)
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	span = Vector2(rect.size)
-	camera.position = Vector3(6, 6.5, 8)
-	camera.look_at(center)
-	camera.position *= maxf(1.0, span.length() / 10.0)
+	camera.current = true
+	camera.near = 0.05
+	camera.far = maxf(128.0, span.length() * 10)
 	get_viewport().size_changed.connect(fit_camera)
+	reset_camera()
+	_spirit = Spirit.new()
+	_spirit.name = "SeedSpirit"
+	_spirit.scale = Vector3.ONE * 0.92
+	add_child(_spirit)
+	_spirit.position = _perch()
+
+func _perch() -> Vector3:
+	# 精灵跟在小芽肩旁，实际碰撞与寻路只读取棋盘上的角色坐标。
+	return robot.position + Vector3.UP * (1.18 + mount.position.y + 0.06 * sin(3.0 * _time)) \
+		- camera.global_basis.x * (0.52 + 0.03 * cos(2.4 * _time))
+
+func _place(kind: String, where: Vector3) -> MeshInstance3D:
+	var item := Props.make(kind)
+	add_child(item)
+	item.position = where
+	return item
+
+func reset_camera() -> void:
+	yaw = deg_to_rad(49.0 if span.y > span.x * 1.4 else 31.0)
+	pitch = deg_to_rad(30.0 if minf(span.x, span.y) < 3.0 else 43.0)
+	zoom_factor = 1.0
+	framing = Vector2.ZERO
 	fit_camera()
-	if level.has("model_name"):
-		# 识别车和目标扫描门。
-		box(robot, Vector3(0.82, 0.14, 0.53), Color("#497cc9"), Vector3(0, 0.14, 0))
-		for side in [-1, 1]:
-			for wheel in [-1, 1]:
-				var tire := CylinderMesh.new()
-				tire.height = 0.11
-				tire.top_radius = 0.12
-				tire.bottom_radius = 0.12
-				solid(robot, tire, Color("#213657"), Vector3(0.24 * wheel, 0.12, 0.25 * side)).rotation.x = PI / 2
-			box(self, Vector3(0.05, 0.7, 0.05), Color("#ff9e46"), at(level.goal) + Vector3(0.43 * side, 0.35, -0.4))
-		mount.position.y = 0.19
+
+func orbit(horizontal_pixels: float, vertical_pixels := 0.0) -> void:
+	yaw = wrapf(yaw - horizontal_pixels * YAW_SPEED, -PI, PI)
+	pitch = clampf(pitch + vertical_pixels * PITCH_SPEED, deg_to_rad(16), deg_to_rad(79))
+	fit_camera()
 
 func fit_camera() -> void:
 	if not is_inside_tree() or not is_instance_valid(camera):
 		return
 	var pixels := get_viewport().get_visible_rect().size
-	var aspect := maxf(0.3, pixels.x / maxf(pixels.y, 1))
+	var aspect := maxf(0.25, pixels.x / maxf(pixels.y, 1.0))
+	camera_pivot.rotation.y = yaw
+	camera.rotation.x = -pitch
+	# 在镜头坐标系求包围盒八个角需要的距离。缩放只改变视场角，不穿过角色。
+	var slope := tan(deg_to_rad(FOV * 0.5))
+	var half := Vector3(span.x + 0.16, 2.92, span.y + 0.16) * 0.5
 	var axes := camera.global_basis
-	var bounds := Vector3(span.x, 2.4, span.y)
-	var width := axes.x.abs().dot(bounds)
-	var height := axes.y.abs().dot(bounds)
-	camera.size = maxf(4.0, maxf(width / aspect, height) * 1.12) * zoom_factor
+	var distance := 1.0
+	for i in 8:
+		var point := Vector3(half.x if i & 1 else -half.x, half.y if i & 2 else -half.y, half.z if i & 4 else -half.z)
+		var local := point * axes
+		var required := maxf(absf(local.x) * 1.045 / aspect, absf(local.y) * 1.11) / slope
+		distance = maxf(distance, local.z + required)
+	camera.position = camera.basis.z * distance
+	camera.fov = rad_to_deg(2 * atan(slope * zoom_factor))
+	# 用镜头偏移平移取景，不改变环绕中心、棋盘坐标或天空的方位。
+	var extent := 2.0 * distance * slope
+	camera.h_offset = framing.x * extent * aspect
+	camera.v_offset = -framing.y * extent
+	horizon.face_camera(yaw, pitch)
 
-func zoom(factor: float) -> void:
-	zoom_factor = clampf(zoom_factor * factor, 0.45, 1.8)
+func zoom(factor: float, anchor := Vector2(0.5, 0.5)) -> void:
+	var old := zoom_factor
+	zoom_factor = clampf(zoom_factor * factor, 0.36, 1.65)
+	framing += (anchor - Vector2(0.5, 0.5)) * (old - zoom_factor)
+	pan(Vector2.ZERO)
+
+func pan(relative: Vector2) -> void:
+	var limit := Vector2.ONE * maxf(0.0, (1.0 - zoom_factor) * 0.5)
+	framing = (framing - relative * zoom_factor).clamp(-limit, limit)
 	fit_camera()
 
-## 紫晶样本
 func spawn_crystal(cell: Vector2i) -> void:
 	tiles[cell] = true
-	var crystal := box(self, Vector3(0.27, 0.34, 0.27), Color("#7359d1"),
-		at(cell) + Vector3.UP * 0.29)
-	crystal.rotation_degrees = Vector3(28, 36, 28)
-	gems[cell] = crystal
+	gems[cell] = _place("crystal", at(cell) + Vector3.UP * 0.39)
 
-## 企鹅：阿德利企鹅造型（黑背、白腹、橙色喙与脚）
 func spawn_penguin(cell: Vector2i, kind: String) -> void:
-	var node := Node3D.new()
-	node.name = "Penguin%02d%02d" % [cell.x, cell.y]
-	add_child(node)
-	node.position = at(cell)
-	var happy := kind != "hungry"
-	var body := box(node, Vector3(0.24, 0.40, 0.24), Color("#22293a"),
-		Vector3(0, 0.22, 0))
-	var belly := box(node, Vector3(0.19, 0.30, 0.10), Color("#f4f7ff"),
-		Vector3(0, 0.19, 0.09))
-	var head := box(node, Vector3(0.19, 0.17, 0.19), Color("#22293a"),
-		Vector3(0, 0.48, 0))
-	var face := box(node, Vector3(0.13, 0.10, 0.04), Color("#f4f7ff"),
-		Vector3(0, 0.47, 0.10))
-	var beak := box(node, Vector3(0.07, 0.05, 0.09), Color("#f2a13c"),
-		Vector3(0, 0.45, 0.16))
-	for side: float in [-1.0, 1.0]:
-		box(node, Vector3(0.07, 0.045, 0.14), Color("#f2a13c"),
-			Vector3(0.07 * side, 0.02, 0.04))
-		box(node, Vector3(0.06, 0.24, 0.10), Color("#22293a"),
-			Vector3(0.14 * side, 0.30, 0))
-	if kind == "colony":
-		body.material_override.albedo_color = Color("#3a2f4a")
-		head.material_override.albedo_color = Color("#3a2f4a")
-		# 栖息地：周围一圈保护区标记
-		var ring := TorusMesh.new()
-		ring.inner_radius = 0.62
-		ring.outer_radius = 0.70
-		var marker := solid(node, ring, Color("#7d6bc4"), Vector3(0, 0.012, 0))
-		marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	elif kind == "hungry":
-		# 饥饿企鹅：头顶一个提示牌
-		var sign_board := box(node, Vector3(0.16, 0.10, 0.02), Color("#f6c76a"),
-			Vector3(0, 0.66, 0))
-		sign_board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	animal_nodes[cell] = node
-	# 轻微摇摆，让企鹅看起来是活的
-	var sway := node.create_tween().set_loops()
-	sway.tween_property(head, "rotation:z", 0.10, 1.1).set_trans(Tween.TRANS_SINE)
-	sway.tween_property(head, "rotation:z", -0.10, 1.1).set_trans(Tween.TRANS_SINE)
-	if happy:
-		sway.tween_property(belly, "scale:y", 1.04, 0.8)
+	var bird := _place(kind if kind in ["colony", "hungry"] else "penguin", at(cell))
+	bird.name = "Penguin%02d%02d" % [cell.x, cell.y]
+	animal_nodes[cell] = bird
+	var sway := bird.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	sway.tween_property(bird, "rotation:z", 0.055, 1.1)
+	sway.tween_property(bird, "rotation:z", -0.055, 1.1)
 
-## 雪橇：木制滑板 + 金属滑刀 + 座舱
 func spawn_sled(cell: Vector2i) -> void:
 	var node := Node3D.new()
 	sleds[cell] = node
@@ -266,45 +232,59 @@ func load_doll() -> void:
 	robot.add_child(mount)
 	doll = DOLL_SCENE.instantiate()
 	mount.add_child(doll)
-	skeleton = doll.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	for bone in skeleton.get_bone_count():
-		var joint := Node3D.new()
-		var joint_name := skeleton.get_bone_name(bone)
-		joint.name = joint_name
-		doll.add_child(joint)
-		joints[joint_name] = joint
-
-func sync_skeleton() -> void:
-	for bone in skeleton.get_bone_count():
-		var joint := joints[skeleton.get_bone_name(bone)]
-		skeleton.set_bone_pose_rotation(bone, joint.quaternion)
-		skeleton.set_bone_pose_scale(bone, joint.scale)
+	# 小芽模型面向局部 +Z，棋盘初始朝向为 +X。转向和载具升降仍由外层节点控制。
+	doll.rotation.y = PI * 0.5
+	doll.scale = Vector3.ONE * 0.79
+	for part in ["Body", "Head", "Sprout", "ScarfL", "ScarfR", "ArmL", "ArmR", "LegL", "LegR"]:
+		joints[part] = doll.find_child(part, true, false) as Node3D
+	clear_pose()
 
 func _process(delta: float) -> void:
-	if not is_instance_valid(skeleton):
+	_idle_pose(delta)
+	if not is_instance_valid(_beacon):
 		return
-	if is_acting:
-		sync_skeleton()
+	_time += delta
+	_spirit.position = _spirit.position.lerp(_perch(), 1.0 - exp(-8.0 * delta))
+	_spirit.rotation = Vector3(-0.6 * pitch, yaw, 0.13 * sin(_time * 2.3))
+	_beacon.rotation = Vector3(-pitch * 0.65, yaw, 0.1 * sin(_time * 2.5))
+	_beacon.position.y = 0.64 + 0.052 * sin(_time * 2.8)
+	_beacon.visible = robot.position.distance_squared_to(at(_goal)) > 0.14
+	for key in gems:
+		var crystal: MeshInstance3D = gems[key]
+		crystal.rotation.y = _time * 1.62 + key.x
+		crystal.position.y = 0.39 + 0.04 * sin(_time * 3.0 + key.y)
+
+func _idle_pose(delta: float) -> void:
+	if not is_instance_valid(doll) or is_acting:
 		return
 	idle_time += delta
 	var blend := minf(idle_time * 5.0, 1.0)
-	var breath := sin(idle_time * 3.0) * blend
-	joints["Torso"].scale.y = 1.0 + breath * 0.028
-	joints["Head"].rotation.z = 0.035 * breath
-	joints["Hem"].rotation.x = -0.028 * breath
-	joints["HairLeft"].rotation.x = 0.05 * breath
-	joints["HairRight"].rotation.x = -0.05 * breath
-	joints["Tuft"].rotation.z = 0.055 * sin(idle_time * 3.0 - 0.4) * blend
-	joints["Tail"].rotation.y = 0.13 * sin(idle_time * 1.9) * blend
-	sync_skeleton()
+	var breath := sin(idle_time * 2.55) * blend
+	joints.Body.scale.y = 1.0 + breath * 0.016
+	joints.Body.rotation.z = 0.015 * sin(idle_time * 1.35) * blend
+	joints.Head.rotation.x = -0.14 - 0.024 * breath
+	joints.Head.rotation.y = 0.11 * sin(idle_time * 1.18) * blend
+	joints.ArmL.rotation.z = -0.21 + 0.024 * breath
+	joints.ArmR.rotation.z = 0.21 - 0.024 * breath
+	_flutter(0.07 * breath, sin(idle_time * 3.2) * 0.08 * blend)
+
+# 围巾两端轻微错开，帽顶嫩芽沿反方向摆动。
+func _flutter(lift: float, sway: float) -> void:
+	joints.ScarfL.rotation = Vector3(0.12 + lift + 0.3 * sway, sway, 0.0)
+	joints.ScarfR.rotation = Vector3(0.12 + lift - 0.3 * sway, sway, 0.0)
+	joints.Sprout.rotation = Vector3(-0.38 * lift, 0.0, -sway)
 
 func clear_pose() -> void:
 	doll.position = Vector3.ZERO
 	for joint in joints.values():
 		joint.rotation = Vector3.ZERO
 		joint.scale = Vector3.ONE
-	if is_instance_valid(skeleton):
-		sync_skeleton()
+	joints.Head.rotation.x = -0.14
+	joints.ArmL.rotation.z = -0.21
+	joints.ArmR.rotation.z = 0.21
+	_flutter(0.0, 0.0)
+	if is_instance_valid(_hand_camera):
+		_hand_camera.hide()
 
 func begin_action() -> void:
 	is_acting = true
@@ -319,83 +299,63 @@ func finish_action() -> void:
 	is_acting = false
 
 func pose_walk(progress: float, side: float) -> void:
-	var stride := sin(progress * PI) * side
-	var transfer := sin(progress * TAU) * side
 	var lift := sin(progress * PI)
-	var anticipation := smoothstep(0.0, 0.14, progress) * (1.0 - smoothstep(0.14, 0.32, progress))
-	var landing := smoothstep(0.68, 0.90, progress) * (1.0 - smoothstep(0.90, 1.0, progress))
-	doll.position.y = 0.068 * lift - 0.026 * anticipation - 0.031 * landing
-	doll.position.z = 0.035 * stride
-	for leg_side: float in [-1.0, 1.0]:
-		var suffix := "Left" if leg_side < 0.0 else "Right"
-		var swing := stride * leg_side
-		joints["Leg" + suffix].rotation.z = 0.58 * swing
-		joints["Ankle" + suffix].rotation.z = -0.31 * swing + 0.24 * landing * leg_side * side
-		joints["Arm" + suffix].rotation.z = -0.40 * swing
-		joints["Wrist" + suffix].rotation.z = 0.19 * swing + 0.08 * transfer
-	joints["Torso"].rotation = Vector3(0.08 * stride, 0.12 * transfer, -0.12 * lift + 0.20 * landing)
-	joints["Torso"].scale.y = 1.0 - 0.08 * anticipation - 0.12 * landing
-	joints["Head"].rotation = Vector3(-0.07 * stride, -0.08 * transfer, 0.09 * lift)
-	joints["Hem"].rotation = Vector3(0.13 * transfer, -0.21 * stride, 0.12 * landing)
-	joints["HairLeft"].rotation.x = 0.11 * stride - 0.18 * transfer
-	joints["HairRight"].rotation.x = 0.11 * stride + 0.18 * transfer
-	joints["Tuft"].rotation.z = -0.31 * transfer - 0.12 * landing
-	joints["Bow"].rotation.z = 0.15 * transfer + 0.15 * landing
-	joints["Tail"].rotation = Vector3(0, 0.34 * transfer, 0.17 * lift)
+	var stride := lift * side
+	var transfer := sin(progress * TAU) * side
+	# 小芽的双腿与躯干分别以髋部和腰带为轴，双臂随相反方向的腿摆动。
+	doll.position.z = 0.025 * stride
+	joints.LegL.rotation.x = -0.53 * stride
+	joints.LegR.rotation.x = 0.53 * stride
+	joints.ArmL.rotation.x = 0.50 * stride
+	joints.ArmR.rotation.x = -0.50 * stride
+	joints.Body.rotation = Vector3(0.105 * lift, 0.14 * stride, 0.055 * transfer)
+	joints.Body.scale.y = 1.0 + 0.025 * lift
+	joints.Head.rotation = Vector3(-0.14 - 0.07 * lift, -0.10 * stride, -0.05 * transfer)
+	_flutter(0.34 * lift, 0.18 * transfer)
 
 func pose_turn(progress: float, side: float) -> void:
-	var lean := sin(progress * PI) * side
-	joints["Head"].rotation.y = -0.29 * lean
-	joints["Torso"].rotation.x = 0.17 * lean
-	joints["LegLeft"].rotation.y = -0.14 * lean
-	joints["LegRight"].rotation.y = 0.14 * lean
-	joints["ArmLeft"].rotation.x = -0.22 * absf(lean)
-	joints["ArmRight"].rotation.x = 0.22 * absf(lean)
-	joints["Tail"].rotation.y = 0.45 * lean
-	joints["HairLeft"].rotation.x = 0.20 * lean
-	joints["HairRight"].rotation.x = 0.20 * lean
-	joints["Hem"].rotation.y = 0.18 * lean
-	joints["Bow"].rotation.x = 0.17 * lean
+	var lift := sin(progress * PI)
+	var lean := lift * side
+	joints.Head.rotation.y = -0.29 * lean
+	joints.Body.rotation = Vector3(0.04 * lift, -0.12 * lean, 0.11 * lean)
+	joints.LegL.rotation.y = -0.15 * lean
+	joints.LegR.rotation.y = 0.15 * lean
+	joints.ArmL.rotation.x = -0.27 * lean
+	joints.ArmR.rotation.x = 0.27 * lean
+	_flutter(0.16 * lift, 0.38 * lean)
 
 func pose_collect(progress: float) -> void:
 	var reach := sin(progress * PI)
-	doll.position.y = -0.07 * reach
-	joints["Torso"].rotation.z = -0.39 * reach
-	joints["Head"].rotation.z = 0.22 * reach
-	joints["ArmRight"].rotation.z = 1.15 * reach
-	joints["ArmLeft"].rotation.z = -0.31 * reach
-	joints["WristRight"].rotation.z = 0.25 * reach
-	joints["Tail"].rotation.z = 0.23 * reach
-	joints["Hem"].rotation.z = -0.16 * reach
-	joints["HairRight"].rotation.z = 0.19 * reach
-	joints["HairLeft"].rotation.z = 0.18 * reach
+	joints.Body.rotation = Vector3(0.46 * reach, 0.12 * reach, 0.13 * reach)
+	joints.Body.scale.y = 1.0 - 0.11 * reach
+	joints.Head.rotation.x = -0.14 + 0.24 * reach
+	joints.ArmR.rotation = Vector3(-1.14 * reach, 0.0, 0.21 + 0.44 * reach)
+	joints.ArmL.rotation.z = -0.21 + 0.32 * reach
+	_flutter(0.12 * reach, 0.14 * reach)
 
 func pose_recoil(progress: float, blocked: bool) -> void:
 	var recoil := sin(progress * PI)
 	doll.position.x = -0.10 * recoil if blocked else 0.0
-	doll.position.y = -0.035 * recoil
-	joints["Torso"].rotation.z = 0.24 * recoil if blocked else 0.08 * recoil
-	joints["Head"].rotation.y = 0.19 * recoil
-	joints["ArmLeft"].rotation.x = -0.32 * recoil
-	joints["ArmRight"].rotation.x = 0.32 * recoil
-	joints["Tail"].rotation.z = -0.24 * recoil
-	joints["Tuft"].rotation.z = 0.28 * recoil
+	joints.Body.rotation.x = (-0.26 if blocked else -0.08) * recoil
+	joints.Body.scale.y = 1.0 - 0.08 * recoil
+	joints.Head.rotation.y = sin(progress * TAU) * 0.25
+	joints.ArmL.rotation.z = -0.21 + 0.54 * recoil
+	joints.ArmR.rotation.z = 0.21 - 0.54 * recoil
+	_flutter(-0.08 * recoil, 0.25 * recoil)
 
 func pose_celebration(progress: float) -> void:
-	var jump := maxf(0.0, sin((progress - 0.13) / 0.72 * PI)) if progress > 0.13 and progress < 0.85 else 0.0
+	var t := clampf((progress - 0.13) / 0.72, 0.0, 1.0)
+	var jump := 4.0 * t * (1.0 - t)
 	var cheer := sin(progress * PI)
 	doll.position.y = 0.31 * jump
-	joints["LegLeft"].rotation.z = -0.35 * jump
-	joints["LegRight"].rotation.z = 0.31 * jump
-	joints["ArmRight"].rotation.z = 1.8 * cheer
-	joints["ArmLeft"].rotation.x = -0.78 * cheer
-	joints["WristRight"].rotation.z = 0.26 * cheer
-	joints["Head"].rotation.z = 0.16 * cheer
-	joints["Tuft"].rotation.z = -0.28 * jump
-	joints["Tail"].rotation.z = 0.34 * jump
-	joints["Hem"].rotation.x = 0.21 * jump
-	joints["HairLeft"].rotation.x = -0.28 * jump
-	joints["HairRight"].rotation.x = 0.28 * jump
+	joints.LegL.rotation.x = -0.30 * jump
+	joints.LegR.rotation.x = 0.42 * jump
+	joints.Body.rotation.z = -0.12 * jump
+	joints.Body.scale.y = 1.0 + 0.12 * (jump - cheer)
+	joints.ArmL.rotation.z = -0.21 + 1.79 * cheer
+	joints.ArmR.rotation.z = 0.21 - 1.92 * cheer
+	joints.Head.rotation.x = -0.14 - 0.16 * cheer
+	_flutter(0.32 * jump, 0.24 * sin(progress * TAU))
 
 func emit_motion_effect(where: Vector3, color: Color, fragments: int, radius: float, speed: float, airborne := false) -> void:
 	var effect := Node3D.new()
@@ -434,28 +394,50 @@ func emit_motion_effect(where: Vector3, color: Color, fragments: int, radius: fl
 
 func pose_jump(progress: float) -> void:
 	var air := sin(progress * PI)
-	doll.position.y = 0.30 * air
-	joints["LegLeft"].rotation.z = -0.55 * air
-	joints["LegRight"].rotation.z = 0.55 * air
-	joints["ArmLeft"].rotation.z = -1.10 * air
-	joints["ArmRight"].rotation.z = 1.10 * air
-	joints["Torso"].rotation.x = -0.16 * air
-	joints["Tail"].rotation.z = 0.38 * air
+	doll.position.y = 0.23 * air
+	joints.LegL.rotation.x = -0.58 * air
+	joints.LegR.rotation.x = 0.62 * air
+	joints.ArmL.rotation.z = -0.21 + 0.99 * air
+	joints.ArmR.rotation.z = 0.21 - 0.99 * air
+	joints.Body.rotation.x = 0.16 * air
+	joints.Head.rotation.x = -0.14 - 0.08 * air
+	_flutter(0.50 * air, 0.19 * sin(progress * TAU))
 
 func pose_feed(progress: float) -> void:
 	var reach := sin(progress * PI)
-	joints["Torso"].rotation.x = 0.30 * reach
-	joints["ArmRight"].rotation.z = 1.35 * reach
-	joints["WristRight"].rotation.z = 0.40 * reach
-	joints["Head"].rotation.x = 0.22 * reach
-	joints["Hem"].rotation.x = 0.14 * reach
+	joints.Body.rotation.x = 0.44 * reach
+	joints.Head.rotation.x = -0.14 + 0.33 * reach
+	joints.ArmR.rotation = Vector3(-1.32 * reach, 0.0, 0.21 + 0.57 * reach)
+	joints.ArmL.rotation.z = -0.21 + 0.45 * reach
+	_flutter(0.09 * reach, 0.11 * reach)
 
 func pose_snap(progress: float) -> void:
-	var raise := sin(progress * PI)
-	joints["ArmLeft"].rotation.z = -1.55 * raise
-	joints["ArmRight"].rotation.z = -1.55 * raise
-	joints["Head"].rotation.x = -0.18 * raise
-	joints["Torso"].rotation.x = -0.10 * raise
+	var raise := smoothstep(0.0, 0.38, progress) * (1.0 - smoothstep(0.62, 1.0, progress))
+	joints.ArmL.rotation = Vector3(-1.64 * raise, 0.0, -0.21 - 0.41 * raise)
+	joints.ArmR.rotation = Vector3(-1.64 * raise, 0.0, 0.21 + 0.41 * raise)
+	joints.Head.rotation.x = -0.14 + 0.21 * raise
+	joints.Body.rotation.x = 0.15 * raise
+	if not is_instance_valid(_hand_camera):
+		_build_camera_prop()
+	# 随双手举起相机。镜头朝模型局部 +Z，随玩家转向，不跟随观察镜头。
+	_hand_camera.visible = raise > 0.35
+	_hand_camera.position = Vector3(0, 0.31, 0) + Vector3.DOWN.rotated(Vector3.RIGHT, -1.64 * raise) * 0.505
+	_hand_camera.scale = Vector3.ONE * maxf(0.01, smoothstep(0.35, 0.65, raise))
+
+func _build_camera_prop() -> void:
+	_hand_camera = Node3D.new()
+	_hand_camera.name = "SurveyCamera"
+	joints.Body.add_child(_hand_camera)
+	box(_hand_camera, Vector3(0.325, 0.175, 0.115), Color("#174356"), Vector3.ZERO)
+	box(_hand_camera, Vector3(0.083, 0.04, 0.064), Color("#ffce70"), Vector3(-0.09, 0.094, 0.0))
+	for i in 2:
+		var lens := CylinderMesh.new()
+		lens.radial_segments = 12
+		lens.top_radius = 0.071 if i == 0 else 0.052
+		lens.bottom_radius = lens.top_radius
+		lens.height = 0.048
+		var tint := Color("#ffce70") if i == 0 else Color("#65edff")
+		solid(_hand_camera, lens, tint, Vector3(0, 0, 0.078 + i * 0.016)).rotation.x = PI * 0.5
 
 ## 拍照闪光：在目标格上闪一下白片
 func flash(cell: Vector2i) -> void:
@@ -479,10 +461,6 @@ func celebrate(speed: float) -> void:
 	tween.tween_callback(emit_motion_effect.bind(at(robot_position) + Vector3.UP * 0.20,
 		Color("#ffe493"), 14, 0.78, speed, true)).set_delay(0.22)
 	tween.chain().tween_callback(finish_action)
-
-func orbit(horizontal_pixels: float) -> void:
-	camera_pivot.rotate_y(-horizontal_pixels * 0.009)
-	fit_camera()
 
 func at(point: Vector2i) -> Vector3:
 	return Vector3(point.x, 0, point.y)
@@ -521,10 +499,11 @@ func animate(code: String, speed: float) -> void:
 			var leap: Vector2i = robot_position + DIRECTIONS[posmod(heading, 4)] * 2
 			if tiles.has(leap):
 				robot_position = leap
-				var arc := at(leap)
-				tween.tween_property(robot, "position", arc, MOVE_SECONDS * 1.5).set_trans(Tween.TRANS_SINE)
-				tween.tween_property(robot, "position:y", 0.34, MOVE_SECONDS * 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-				tween.chain().tween_property(robot, "position:y", 0.0, MOVE_SECONDS * 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				var origin := robot.position
+				var land := at(leap)
+				var arc := func(t: float):
+					robot.position = origin.lerp(land, t) + Vector3.UP * (1.56 * t * (1.0 - t))
+				tween.tween_method(arc, 0.0, 1.0, MOVE_SECONDS * 1.5)
 				tween.tween_method(pose_jump, 0.0, 1.0, MOVE_SECONDS * 1.5)
 				tween.tween_callback(emit_motion_effect.bind(at(leap) + Vector3.UP * 0.06,
 					Color("#bfe6ff"), 7, 0.40, speed, true)).set_delay(0.28)

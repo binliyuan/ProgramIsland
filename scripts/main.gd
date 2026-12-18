@@ -4,7 +4,8 @@ const IceExpeditionArt = preload("res://scripts/ice_expedition_art.gd")
 const IceTrailAlignment = preload("res://assets/courses/ice_expedition/trail_alignment.gdshader")
 const IceExpeditionScroll = preload("res://scripts/ice_expedition_scroll.gd")
 const Rules = preload("res://scripts/campaign_rules.gd")
-const WorldBackdrop = preload("res://scripts/world_backdrop.gd")
+const BoardView := preload("res://scripts/board_view.gd")
+const SproutUI := preload("res://scripts/sprout_ui.gd")
 const GridInspector = preload("res://scripts/grid_inspector.gd")
 const CHAPTER_TRAIL = preload("res://scenes/ChapterTrail.tscn")
 const AILab = preload("res://scripts/ai_lab.gd")
@@ -20,7 +21,7 @@ const ANSWERS := [
 	"循环 16 次。脚下有晶体时先收集，再判断前方。能通行就前进 1 步，否则右转。"
 ]
 const RunResult = preload("res://scripts/run_result.gd")
-const SCENE_BACKDROP = preload("res://assets/maps/aurora-observatory.png")
+const TRAINING_SKY := preload("res://assets/sprout/route/cloud-sea.png")
 const JourneyArt = preload("res://scripts/journey_art.gd")
 const SkyRoute = preload("res://scripts/sky_route.gd")
 const ROUTE_SCENE = preload("res://scenes/SkyRoute.tscn")
@@ -79,7 +80,8 @@ const MUTED := Color("#4f6769")
 const TEAL := Color("#176858")
 var root_box: VBoxContainer
 var viewport: SubViewport
-var board: Node3D
+var board: Board
+var board_view: BoardView
 var status: Label
 var run_metrics: Label
 var inspector: GridInspector
@@ -712,6 +714,36 @@ func open_achievements() -> void:
 				mini(wins, achievement[1]), achievement[1]], 16, Color.WHITE)
 	dialog.popup_centered()
 
+func _training_bar(content: HBoxContainer, padding: int) -> void:
+	var position_in_box := content.get_index()
+	var bar := panel(root_box, Color("#0b314de9"), padding)
+	expand(bar)
+	root_box.move_child(bar, position_in_box)
+	content.reparent(bar, false)
+	var frame := bar.get_theme_stylebox("panel") as StyleBoxFlat
+	frame.border_color = Color("#ffe9ba78")
+	frame.set_border_width_all(1)
+	frame.content_margin_left = 17
+	frame.content_margin_right = 17
+	frame.set_corner_radius_all(18)
+
+func _lesson_button(b: Button, active := false) -> Button:
+	var fill := BoardView.GOLD if active else Color("#1b5169")
+	var ink := INK if active else BoardView.PAPER
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		b.add_theme_color_override(state, ink)
+	for state in ["normal","hover","pressed","focus"]:
+		var color := fill.lightened(0.12) if state in ["hover","focus"] else fill
+		if state == "pressed":
+			color = fill.darkened(0.1)
+		var box := style(color, 20, 6)
+		box.content_margin_left = 13
+		box.content_margin_right = 13
+		box.set_border_width_all(1)
+		box.border_color = BoardView.PAPER if active else Color("#ffeec16a")
+		b.add_theme_stylebox_override(state, box)
+	return b
+
 func open_level(index: int) -> void:
 	if is_instance_valid(editor):
 		remember()
@@ -739,20 +771,24 @@ func open_level(index: int) -> void:
 	queued_steps = 0
 	printed.clear()
 	var top := base(COURSES[course] + "训练区")
-	get_child(0).color = Color("#1a1c30")
+	page_background(JourneyArt.sky(true) if chapter >= IceChapter.FIRST_AI else TRAINING_SKY)
+	root_box.add_theme_constant_override("separation", 9)
+	_training_bar(top, 5)
 	var brand := top.get_child(0) as Label
-	brand.add_theme_color_override("font_color", Color.WHITE)
-	progress_label.add_theme_color_override("font_color", Color("#d4def7"))
-	button(top, "知识库", open_guide)
+	brand.add_theme_color_override("font_color", BoardView.PAPER)
+	brand.add_theme_font_override("font", SproutUI.new().bold)
+	progress_label.add_theme_color_override("font_color", BoardView.GOLD)
+	_lesson_button(button(top, "知识库", open_guide))
 	if chapter_number > 0:
 		var section := IceChapter.section_for(chapter_number, chapter)
-		button(top, "关卡 %d/%d" % [chapter_number - section.y + 1,
+		_lesson_button(button(top, "关卡 %d/%d" % [chapter_number - section.y + 1,
 			IceChapter.chapter_counts(chapter)[section.x]],
-			show_ice_levels.bind(section.x, section.y))
-		button(top, "返回章节", show_ice_chapter.bind(section.x, chapter_number)).name = "BackToChapter"
+			show_ice_levels.bind(section.x, section.y)))
+		_lesson_button(button(top, "返回章节", show_ice_chapter.bind(section.x, chapter_number))).name = "BackToChapter"
 	else:
-		button(top, "返回地图", show_map)
+		_lesson_button(button(top, "返回地图", show_map))
 	var header := row(root_box)
+	_training_bar(header, 8)
 	var briefing := column(header, 3)
 	expand(briefing)
 	var subtitle := IceChapter.chapter_title(chapter) if chapter >= 0 else "独立练习"
@@ -764,79 +800,72 @@ func open_level(index: int) -> void:
 		task_text = "演示模式  ·  " + task_text
 	elif course == 0 and not level.get("block_starter", []).is_empty():
 		task_text += "  选择本关积木补全空位。"
-	var task := label(briefing, task_text, 16, Color("#c8d3ed"))
+	var task := label(briefing, task_text, 16, Color("#d0f2f3"))
 	task.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if level.has("model_name"):
 		training_button = map_button(header, model_caption(), open_lab, Color("#276ea1"))
 	var layout := row(root_box)
 	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var left_panel := panel(layout, Color.WHITE, 14)
+	var left_panel := panel(layout, Color("#0b304aef"), 10)
+	var trim := left_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	trim.set_border_width_all(1)
+	trim.border_color = BoardView.EDGE
 	expand(left_panel)
-	left_panel.size_flags_stretch_ratio = 0.72
-	var left := column(left_panel)
+	left_panel.size_flags_stretch_ratio = 0.91
+	var left := column(left_panel, 8)
 	var board_header := row(left)
 	inspector = GridInspector.new(level)
 	inspector.name = "GridInspector"
 	inspector.hide()
-	var view := button(board_header, "俯视坐标", func(): inspector.visible = not inspector.visible)
+	var view := _lesson_button(button(board_header, "俯视坐标", func(): inspector.visible = not inspector.visible))
 	view.name = "GridToggle"
 	view.tooltip_text = "切换 3D 场景与俯视图，查看位置和朝向"
-	inspector.visibility_changed.connect(func():
-		view.text = "3D 场景" if inspector.visible else "俯视坐标"
-	)
 	var room := Control.new()
 	expand(room)
 	board_header.add_child(room)
-	pause_button = button(board_header, "暂停", toggle_pause)
-	step_button = button(board_header, "单步", func(): queued_steps += 1)
+	pause_button = _lesson_button(button(board_header, "暂停", toggle_pause))
+	step_button = _lesson_button(button(board_header, "单步", func(): queued_steps += 1))
 	pause_button.hide()
 	step_button.hide()
-	run_metrics = label(board_header, "", 14, MUTED)
+	run_metrics = label(board_header, "", 14, BoardView.GOLD)
 	var preview := PanelContainer.new()
+	preview.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview.custom_minimum_size.y = 220
 	preview.clip_contents = true
 	left.add_child(preview)
-	if WorldBackdrop.SKY.has(chapter):
-		var scenery := WorldBackdrop.new()
-		preview.add_child(scenery)
-		scenery.setup(chapter, chapter_number)
-	else:
-		var polar := TextureRect.new()
-		polar.texture = SCENE_BACKDROP
-		polar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		polar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		polar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		preview.add_child(polar)
-	var frame := SubViewportContainer.new()
-	frame.stretch = true
-	preview.add_child(frame)
+	board_view = BoardView.new()
+	preview.add_child(board_view)
+	board_view.build_controls(preview)
 	preview.add_child(inspector)
-	frame.gui_input.connect(func(event: InputEvent):
-		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			board.orbit(event.relative.x)
-		elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			board.zoom(0.9 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1)
+	viewport = board_view.scene
+	inspector.visibility_changed.connect(func():
+		if is_instance_valid(view) and is_instance_valid(board_view) and inspector.is_inside_tree():
+			view.text = "3D 场景" if inspector.visible else "俯视坐标"
+			board_view.show_coordinates(inspector.visible)
 	)
-	viewport = SubViewport.new()
-	viewport.own_world_3d = true
-	viewport.transparent_bg = true
-	viewport.msaa_3d = Viewport.MSAA_2X
-	frame.add_child(viewport)
 	reset_board()
 	update_metrics(0, 0, 0, task_count())
-	var welcome := "先在 AI 实验室训练，准确率达到 60% 后在终点调用模型。" if level.has("model_name") else "拖动旋转场景，滚轮缩放。"
+	var welcome := "左键拖动环视，滚轮缩放，放大后右键平移。"
+	if DisplayServer.is_touchscreen_available():
+		welcome = "单指拖动环视，双指缩放，放大后可用双指平移。"
+	if level.has("model_name"):
+		welcome = "先在 AI 实验室训练，准确率达到 60% 后在终点调用模型。"
 	if demonstration:
 		welcome = "已载入参考程序，运行时可暂停或单步查看。"
-	status = label(left, welcome, 15, TEAL)
+	status = label(left, welcome, 15, Color("#c2f3df"))
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var board_actions := row(left)
-	button(board_actions, "重置", reset_run)
-	button(board_actions, "提示", func(): show_result_help("本关提示", level.hint))
+	_lesson_button(button(board_actions, "重置", reset_run))
+	_lesson_button(button(board_actions, "提示", func(): show_result_help("本关提示", level.hint)))
 	playback_speed = OptionButton.new()
 	for multiplier in [1, 2, 4, 8, 16]:
 		playback_speed.add_item("%d×" % multiplier, multiplier)
 	board_actions.add_child(playback_speed)
+	_lesson_button(playback_speed)
+	var space := Control.new()
+	expand(space)
+	board_actions.add_child(space)
 	var next_action := show_map
 	var next_caption := "返回地图"
 	if chapter_number > 0:
@@ -855,9 +884,10 @@ func open_level(index: int) -> void:
 	elif index + 1 < LEVELS.size():
 		next_action = open_level.bind(index + 1)
 		next_caption = "下一关"
-	next_button = button(board_actions, next_caption, next_action, true)
+	next_button = _lesson_button(button(board_actions, next_caption, next_action))
 	next_button.visible = false
 	var right_panel := panel(layout, Color("#f8f9fc"), 0)
+	board_view.expanded_changed.connect(func(expanded: bool): right_panel.visible = not expanded)
 	expand(right_panel)
 	var right := column(right_panel, 0)
 	tabs = TabContainer.new()
@@ -1048,7 +1078,9 @@ func open_level(index: int) -> void:
 	first_block_slot()
 	editor.text_changed.connect(refresh_editor_metrics)
 	refresh_editor_metrics()
-	run_button = map_button(board_actions, "▶  运行程序", run_program, Color("#c56d25"))
+	run_button = _lesson_button(button(board_actions, "▶  运行程序", run_program), true)
+	run_button.custom_minimum_size = Vector2(138, 42)
+	run_button.add_theme_font_override("font", SproutUI.new().bold)
 
 func initial_code() -> String:
 	if demonstration and course != 0:
@@ -1376,12 +1408,23 @@ func delete_block() -> void:
 		record_blocks()
 
 func reset_board() -> void:
+	var view := Vector3.ZERO
+	var framing := Vector2.ZERO
 	if is_instance_valid(board):
+		view = Vector3(board.yaw, board.pitch, board.zoom_factor)
+		framing = board.framing
 		viewport.remove_child(board)
 		board.queue_free()
 	board = Board.new()
 	viewport.add_child(board)
 	board.build(active_level, chapter if chapter >= 0 else level_index)
+	if view.z > 0:
+		board.yaw = view.x
+		board.pitch = view.y
+		board.zoom_factor = view.z
+		board.framing = framing
+		board.fit_camera()
+	board_view.set_board(board)
 	inspector.board = board
 	inspector.queue_redraw()
 
