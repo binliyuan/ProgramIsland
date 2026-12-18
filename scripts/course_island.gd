@@ -1,34 +1,63 @@
-extends Control
+extends TextureRect
 
-const ART := [
-	preload("res://assets/courses/islands/island_1.png"),
-	preload("res://assets/courses/islands/island_2.png"),
-	preload("res://assets/courses/islands/island_3.png"),
-	preload("res://assets/courses/islands/island_4.png"),
-	preload("res://assets/courses/islands/island_5.png"),
-	preload("res://assets/courses/islands/island_6.png"),
-	preload("res://assets/courses/islands/island_7.png")
-]
+const Art := preload("res://scripts/journey_art.gd")
+const Catalog := preload("res://scripts/ice_chapter.gd")
+const UI := preload("res://scripts/sprout_ui.gd")
 
-var variant_index := 0
-var locked := false
+func _init(index: int) -> void:
+	name = "Landscape%d" % index
+	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Art.illustrate(self, index)
 
-func _draw() -> void:
-	var image: Texture2D = ART[variant_index]
-	var image_size := image.get_size()
-	var image_scale := minf(size.x / image_size.x, size.y / image_size.y)
-	var bounds := Rect2((size - image_size * image_scale) * 0.5, image_size * image_scale)
-	var tint := Color(0.72, 0.75, 0.84) if locked else Color.WHITE
-	draw_texture_rect(image, bounds, false, tint)
-	if locked:
-		var lock_position := size * Vector2(0.5, 0.76)
-		draw_circle(lock_position, 17, Color("#d18d2c"), true, -1, true)
-		draw_arc(lock_position + Vector2(0, -3), 5, PI, TAU, 16, Color("#fff3ca"), 2, true)
-		draw_style_box(lock_body(), Rect2(lock_position - Vector2(8, 3), Vector2(16, 12)))
-		draw_circle(lock_position + Vector2(0, 2), 1.5, Color("#a45a16"), true, -1, true)
+## 航线用竖幅，关卡侧栏用横幅。两处都取自首页的同一张插画。
+func build_card(parent: Button, index: int, wins: int, ui: UI) -> void:
+	var count := Catalog.chapter_level_count(index)
+	var card := ui.card(parent, Rect2())
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	card.add_child(self)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
+	offset_bottom = -138
+	var badge := ui.label(card, Rect2(19, 19, 92, 32), 15, UI.PAPER, true)
+	badge.text = "第 %02d 章" % (index + 1)
+	badge.add_theme_stylebox_override("normal", ui.style(Color("#113e52e8"), 15, UI.GOLD))
+	var text_panel := Control.new()
+	text_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(text_panel)
+	text_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	text_panel.offset_top = -135
+	var title := ui.label(text_panel, Rect2(), 25, UI.INK, true)
+	title.text = Catalog.chapter_title(index)
+	_place_row(title, 4, 45)
+	var skill := ui.label(text_panel, Rect2(), 16, UI.TEAL)
+	skill.text = Catalog.chapter_subtitle(index)
+	_place_row(skill, 48, 27)
+	var progress := ProgressBar.new()
+	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	progress.show_percentage = false
+	progress.max_value = count
+	progress.value = wins
+	progress.add_theme_stylebox_override("background", ui.style(Color("#dcdac6"), 4))
+	progress.add_theme_stylebox_override("fill", ui.style(Color("#249f83"), 4))
+	text_panel.add_child(progress)
+	_place_row(progress, 86, 6, 28)
+	var status := ui.label(text_panel, Rect2(), 14, UI.MUTED)
+	status.text = "%s    %d / %d" % ["已完成" if wins == count else "学习进度", wins, count]
+	_place_row(status, 96, 26)
+	var highlight := ui.style(Color.TRANSPARENT, 22, Color("#ffd780"), 3)
+	highlight.shadow_color = Color("#ffce6890")
+	highlight.shadow_size = 10
+	for state in ["focus", "hover", "pressed"]:
+		parent.add_theme_stylebox_override(state, highlight)
+	parent.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	parent.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	parent.mouse_entered.connect(func(): title.modulate = Color("#94ffd7"))
+	parent.mouse_exited.connect(func(): title.modulate = Color.WHITE)
 
-func lock_body() -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color("#ffe5a0")
-	box.set_corner_radius_all(3)
-	return box
+func _place_row(item: Control, y: int, height: int, margin := 0) -> void:
+	item.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	item.offset_left = margin
+	item.offset_right = -margin
+	item.offset_top = y
+	item.offset_bottom = y + height

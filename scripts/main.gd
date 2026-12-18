@@ -22,8 +22,8 @@ const ANSWERS := [
 ]
 const RunResult = preload("res://scripts/run_result.gd")
 const SCENE_BACKDROP = preload("res://assets/maps/aurora-observatory.png")
-const COURSE_BACKGROUND = preload("res://assets/courses/background.jpg")
-const AI_BACKGROUND = preload("res://assets/courses/ai_background.jpg")
+const JourneyArt = preload("res://scripts/journey_art.gd")
+const SproutUI = preload("res://scripts/sprout_ui.gd")
 const PlayerProfiles = preload("res://scripts/player_profiles.gd")
 const CommandBook = preload("res://scripts/command_book.gd")
 const BlockCourse = preload("res://scripts/block_course.gd")
@@ -327,19 +327,16 @@ func map_button(parent: Node, caption: String, action: Callable, fill: Color) ->
 	item.add_theme_stylebox_override("pressed", style(fill.darkened(0.12), 22, 10))
 	return item
 
-const ISLAND_ACCENTS := [
-	Color("#91d5ff"), Color("#dab0ff"), Color("#a7e3b9"), Color("#ffc08e"),
-	Color("#9ce6bd"), Color("#7fe6e2"), Color("#d0b2ff")
-]
 func show_map() -> void:
 	if is_instance_valid(editor):
 		remember()
 	var top := base("探索地图")
 	var ai := chapter_slide == IceChapter.FIRST_AI
-	page_background(AI_BACKGROUND if ai else COURSE_BACKGROUND)
+	page_background(JourneyArt.sky(ai))
+	var ui := SproutUI.new()
 	for child in top.get_children():
 		child.hide()
-	var header := panel(top, Color("#242740"), 8)
+	var header := panel(top, Color("#0b3549e8"), 8)
 	expand(header)
 	var navigation := row(header)
 	screen_logo(navigation)
@@ -348,32 +345,33 @@ func show_map() -> void:
 	navigation.add_child(spacer)
 	for index in COURSES.size():
 		map_button(navigation, COURSES[index], switch_course.bind(index),
-			Color("#386be0") if course == index else Color("#171a31"))
+			Color("#148274") if course == index else Color("#102e42"))
 	spacer = Control.new()
 	expand(spacer)
 	navigation.add_child(spacer)
-	map_button(navigation, "知识库", open_guide, Color("#333956"))
-	map_button(navigation, "我的成就", open_achievements, Color("#333956"))
+	map_button(navigation, "知识库", open_guide, Color("#255365"))
+	map_button(navigation, "我的成就", open_achievements, Color("#255365"))
 	if not profiles.nickname.is_empty():
 		var player := label(navigation, profiles.nickname, 16, Color("#ffe3a4"))
 		player.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		player.custom_minimum_size.x = 96
 		player.tooltip_text = profiles.nickname
 	map_button(navigation, "首页" if profiles.nickname.is_empty() else "退出登录",
-		show_landing, Color("#333956")).name = "ReturnHome"
+		show_landing, Color("#255365")).name = "ReturnHome"
 	var intro := row(root_box)
 	var heading := column(intro, 4)
 	expand(heading)
-	var title := label(heading, "AI 探索" if ai else "浮岛航线", 40, Color.WHITE)
+	var title := label(heading, "AI 星光航线" if ai else "浮岛航线", 40, Color.WHITE)
+	title.add_theme_font_override("font", ui.bold)
 	title.add_theme_color_override("font_shadow_color", Color("#263f73"))
 	title.add_theme_constant_override("shadow_offset_y", 3)
-	var subtitle := "标注样本、训练模型，再用%s完成巡航。" % COURSES[course] if ai else "选择一座岛，从本章第一个任务开始。"
+	var subtitle := "标注样本、训练模型，再用%s完成巡航。" % COURSES[course] if ai else "跟着小芽和种子精灵，选择下一站。"
 	if demonstration:
 		subtitle = "任意选择关卡，查看并运行完整程序。演示不影响学习进度。"
 	var sub := label(heading, subtitle, 17, Color.WHITE)
 	sub.add_theme_color_override("font_outline_color", Color("#213655"))
 	sub.add_theme_constant_override("outline_size", 4)
-	var badge := panel(intro, Color("#182743"), 12)
+	var badge := panel(intro, Color("#11384cf2"), 12)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	progress_label = label(badge, "存档读取失败，原文件已保留" if save_warning else progress_text(), 16, Color("#e4eeff"))
 	var space_above := Control.new()
@@ -381,7 +379,7 @@ func show_map() -> void:
 	root_box.add_child(space_above)
 	var strip := row(root_box)
 	strip.add_theme_constant_override("separation", 14)
-	var previous := map_button(strip, ("‹" if OS.has_feature("web") else "❮"), shift_chapters.bind(-1), Color("#23273f"))
+	var previous := map_button(strip, ("‹" if OS.has_feature("web") else "❮"), shift_chapters.bind(-1), Color("#123a4bf4"))
 	previous.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	previous.visible = not ai
 	previous.disabled = chapter_slide == 0
@@ -389,37 +387,13 @@ func show_map() -> void:
 	for index in range(chapter_slide, end):
 		var wins := chapter_completed(index)
 		var count := IceChapter.chapter_level_count(index)
-		var hue: Color = Color("#ffce83") if wins > 0 else ISLAND_ACCENTS[index % ISLAND_ACCENTS.size()]
 		var island_button := button(strip, "", open_chapter.bind(index))
 		island_button.name = "Chapter%d" % index
 		expand(island_button)
 		island_button.tooltip_text = "  /  ".join(IceChapter.chapter_sections(index))
-		var transparent := StyleBoxEmpty.new()
-		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-			island_button.add_theme_stylebox_override(state, transparent)
-		var stack := VBoxContainer.new()
-		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		island_button.add_child(stack)
-		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
-		stack.add_theme_constant_override("separation", 5)
-		island_button.custom_minimum_size.y = 356
-		var station := label(stack, "第 %02d 站" % (index + 1), 14, hue)
-		var island := CourseIsland.new()
-		island.variant_index = index % CourseIsland.ART.size()
-		island.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		island.custom_minimum_size.y = 215
-		stack.add_child(island)
-		var title_label := label(stack, IceChapter.chapter_title(index), 25, Color.WHITE)
-		var skill := label(stack, IceChapter.chapter_subtitle(index), 15, Color("#e8f2ff"))
-		var status_label := label(stack, "%s   %d / %d" % ["已完成" if wins == count else "学习进度", wins, count], 15, hue)
-		for caption in [station, title_label, skill, status_label]:
-			caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			caption.add_theme_color_override("font_outline_color", Color("#213655"))
-			caption.add_theme_constant_override("outline_size", 5)
-		island_button.mouse_entered.connect(func(): title_label.modulate = Color("#ffce83"))
-		island_button.mouse_exited.connect(func(): title_label.modulate = Color.WHITE)
-	var following := map_button(strip, ("›" if OS.has_feature("web") else "❯"), shift_chapters.bind(1), Color("#23273f"))
+		island_button.custom_minimum_size.y = 382
+		CourseIsland.new(index).build_card(island_button, index, wins, ui)
+	var following := map_button(strip, ("›" if OS.has_feature("web") else "❯"), shift_chapters.bind(1), Color("#123a4bf4"))
 	following.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	following.visible = not ai
 	following.disabled = chapter_slide == IceChapter.FIRST_AI - 4
@@ -431,18 +405,18 @@ func show_map() -> void:
 	var start_space := Control.new()
 	expand(start_space)
 	footer.add_child(start_space)
-	map_button(footer, "常规课程" if ai else "AI 课程", toggle_ai, Color("#398ccf")).name = "CourseToggle"
+	map_button(footer, "常规课程" if ai else "AI 课程", toggle_ai, Color("#15746a")).name = "CourseToggle"
 	map_button(footer, "退出演示" if demonstration else "全关演示",
-		toggle_demonstration, Color("#7953ad")).name = "Demonstration"
+		toggle_demonstration, Color("#30506a")).name = "Demonstration"
 	if not demonstration:
-		map_button(footer, "独立练习", show_practice, Color("#32486e"))
+		map_button(footer, "独立练习", show_practice, Color("#1b475a"))
 	var end_space := Control.new()
 	expand(end_space)
 	footer.add_child(end_space)
 	if demonstration:
-		map_button(footer, "选择章节", open_chapter.bind(chapter_slide), Color("#a15719"))
+		map_button(footer, "选择章节", open_chapter.bind(chapter_slide), Color("#9e5315"))
 	else:
-		map_button(footer, "开始学习" if mode_wins(course) == 0 else "继续学习", resume_route, Color("#a15719"))
+		map_button(footer, "开始学习" if mode_wins(course) == 0 else "继续学习", resume_route, Color("#9e5315"))
 
 func toggle_demonstration() -> void:
 	demonstration = not demonstration
@@ -508,7 +482,7 @@ func show_ice_chapter(section_index := -1) -> void:
 		section_index = IceChapter.section_for(next, chapter).x
 	var title := IceChapter.chapter_title(chapter)
 	var top := base(title)
-	page_background(AI_BACKGROUND if chapter >= IceChapter.FIRST_AI else COURSE_BACKGROUND)
+	page_background(JourneyArt.sky(chapter >= IceChapter.FIRST_AI))
 	for child in top.get_children():
 		child.hide()
 	var bar := panel(top, Color("#192440"), 12)
@@ -557,8 +531,7 @@ func show_ice_chapter(section_index := -1) -> void:
 		tab.add_theme_color_override("font_color", Color.WHITE)
 		tab.add_theme_color_override("font_hover_color", Color.WHITE)
 		first += amount
-	var island := CourseIsland.new()
-	island.variant_index = chapter % CourseIsland.ART.size()
+	var island := CourseIsland.new(chapter)
 	island.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	island.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rail.add_child(island)
@@ -647,12 +620,12 @@ func show_ice_chapter(section_index := -1) -> void:
 		scroll.ensure_control_visible.call_deferred(focus_tile)
 
 func show_panorama() -> void:
-	var top := base("南极科考")
+	var top := base(IceChapter.chapter_title(0))
 	get_child(0).color = Color("#152743")
 	for child in top.get_children():
 		child.hide()
 	map_button(top, "‹ 章节选关", show_ice_chapter, Color("#253b5e"))
-	label(top, "南极科考   /   全景地图", 23, Color.WHITE)
+	label(top, IceChapter.chapter_title(0) + "   /   全景地图", 23, Color.WHITE)
 	var scroll := IceExpeditionScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -810,7 +783,7 @@ func level_data(index: int) -> Dictionary:
 
 func show_ai_course() -> void:
 	var top := base("AI 章节")
-	page_background(AI_BACKGROUND)
+	page_background(JourneyArt.sky(true))
 	button(top, "返回编程课程", show_map)
 	var lesson := column(panel(root_box))
 	label(lesson, "数据标注 · 灯塔观测", 28)

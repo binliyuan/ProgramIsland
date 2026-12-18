@@ -1,9 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-// Pick a landscape in the 4 × 4 sheet. The miniature keeps the subject on
-// the left, while the large preview shows the entire landscape.
-uniform vec2 cell;
+// Normalized atlas rectangle, excluding the seams.
+uniform vec4 region;
 uniform float focus_x = 0.5;
 uniform bool miniature = true;
 uniform vec2 bounds;
@@ -13,8 +12,12 @@ void fragment() {
 	if (miniature) {
 		uv.x = clamp((uv.x - 0.25) * 1.12 + focus_x, 0.0, 1.0);
 		uv.y = min(uv.y * 1.075 + 0.11, 1.0);
+	} else {
+		float ratio = (bounds.x / bounds.y) * 9.0 / 16.0;
+		vec2 span = min(vec2(ratio, 1.0 / ratio), vec2(1.0));
+		uv = uv * span + clamp(vec2(focus_x, 0.5) - span * 0.5, vec2(0.0), 1.0 - span);
 	}
-	vec3 rgb = texture(TEXTURE, (cell + mix(vec2(0.012), vec2(0.988), uv)) * 0.25).rgb;
+	vec3 rgb = texture(TEXTURE, region.xy + uv * region.zw).rgb;
 	if (miniature) {
 		float fade = smoothstep(0.24, 0.57, UV.x);
 		rgb = mix(rgb, vec3(0.055, 0.196, 0.267), fade);

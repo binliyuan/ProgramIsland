@@ -6,9 +6,7 @@ signal preview_changed(opened: bool)
 const Catalog := preload("res://scripts/ice_chapter.gd")
 const Copy := preload("res://scripts/landing_text.gd")
 const UI := preload("res://scripts/sprout_ui.gd")
-const SHEET := preload("res://assets/sprout/chapters.png")
-const COVER := preload("res://scripts/chapter_cover.gdshader")
-const FOCUS := [0.33, 0.64, 0.46, 0.49, 0.55, 0.66, 0.52, 0.52, 0.5, 0.6, 0.47, 0.29, 0.62, 0.52]
+const Art := preload("res://scripts/journey_art.gd")
 
 var ui: UI
 var language := 0
@@ -39,8 +37,8 @@ var dots: Array[UI.Ornament] = []
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	card = ui.card(self, Rect2(80, 570, 432, 188), UI.NAVY)
-	cover = make_cover(card, Rect2(3, 3, 426, 182), true)
-	previous_cover = make_cover(card, Rect2(3, 3, 426, 182), true)
+	cover = make_cover(card, Rect2(3, 3, 426, 182))
+	previous_cover = make_cover(card, Rect2(3, 3, 426, 182))
 	previous_cover.hide()
 	open = ui.button(card, "ChapterPreview", Rect2(4, 4, 424, 138), show_preview, 16, UI.PAPER, Color("#ffffff12"))
 	badge = ui.label(card, Rect2(16, 14, 94, 30), 14, UI.PAPER, true)
@@ -66,16 +64,10 @@ func _ready() -> void:
 	select_slide(0, false)
 	autoplay.start()
 
-func make_cover(parent: Control, bounds: Rect2, miniature: bool) -> TextureRect:
+func make_cover(parent: Control, bounds: Rect2) -> TextureRect:
 	var image := TextureRect.new()
 	image.mouse_filter = MOUSE_FILTER_IGNORE
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	image.texture = SHEET
-	var material := ShaderMaterial.new()
-	material.shader = COVER
-	material.set_shader_parameter("bounds", bounds.size)
-	material.set_shader_parameter("miniature", miniature)
-	image.material = material
 	ui.place(parent, image, bounds)
 	return image
 
@@ -95,7 +87,7 @@ func build_preview() -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			close_preview())
 	var sheet := ui.card(preview, Rect2(328, 76, 624, 648))
-	large_cover = make_cover(sheet, Rect2(16, 16, 592, 333), false)
+	large_cover = make_cover(sheet, Rect2(16, 16, 592, 333))
 	var close := ui.button(sheet, "ClosePreview", Rect2(550, 30, 44, 44), close_preview)
 	close.add_theme_stylebox_override("normal", ui.style(Color("#112e4cbd"), 22))
 	close.add_theme_stylebox_override("hover", ui.style(UI.NAVY, 22))
@@ -143,19 +135,19 @@ func toggle_auto() -> void:
 
 func select_slide(index: int, animated := true) -> void:
 	active_slide = posmod(index, Catalog.CHAPTER_COUNT)
+	if transition:
+		transition.kill()
+		previous_cover.hide()
 	if animated and card.visible:
-		if transition:
-			transition.kill()
+		previous_cover.texture = cover.texture
 		previous_cover.material = cover.material.duplicate()
 		previous_cover.modulate.a = 1.0
 		previous_cover.show()
 		transition = create_tween()
 		transition.tween_property(previous_cover, "modulate:a", 0.0, 0.35)
 		transition.tween_callback(previous_cover.hide)
-	var cell := Vector2(active_slide % 4, floori(active_slide / 4.0))
-	cover.material.set_shader_parameter("cell", cell)
-	cover.material.set_shader_parameter("focus_x", FOCUS[active_slide])
-	large_cover.material.set_shader_parameter("cell", cell)
+	Art.illustrate(cover, active_slide, true)
+	Art.illustrate(large_cover, active_slide)
 	if not autoplay.is_stopped():
 		autoplay.start()
 	refresh()
