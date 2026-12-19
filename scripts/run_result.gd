@@ -11,6 +11,7 @@ const STRIP_SHADER = preload("res://scripts/result_banner.gdshader")
 var layout: Control
 var knowledge_panel: PanelContainer
 var knowledge_toggle: Button
+var primary_action: Button
 
 func show_result(success: bool, detail: String, metrics: Array[String], topic: String, next_caption: String, stars := 0, score := "", has_video := false) -> void:
 	color = Color("#060915b8")
@@ -89,9 +90,9 @@ func show_result(success: bool, detail: String, metrics: Array[String], topic: S
 			icon.add_theme_color_override("font_outline_color",
 				Color("#b47714") if lit else Color("#3a4468"))
 		text_at(score, Rect2(526, 482, 257, 26), 17, Color("#ffe69d"))
-	result_button("修改我的答案", Rect2(459 if success else 555, 548, 170, 54), Color("#4285e9"), edit_requested.emit)
+	primary_action = result_button("修改我的答案", Rect2(459 if success else 555, 548, 170, 54), Color("#4285e9"), edit_requested.emit)
 	if success:
-		result_button(next_caption, Rect2(675, 548, 145, 54), Color("#e49a42"), next_requested.emit)
+		primary_action = result_button(next_caption, Rect2(675, 548, 145, 54), Color("#e49a42"), next_requested.emit)
 	build_knowledge(topic, has_video)
 
 func place_layout() -> void:

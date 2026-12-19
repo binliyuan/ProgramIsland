@@ -6,6 +6,11 @@
 - 「游客进入」沿用原来的 `user://progress.cfg`。工程内部名称保留为「编程岛」，以便找到原有进度。每个新档案单独保存课程、通关记录、能量和模型成绩。Web 版的进度保存在当前浏览器，清除站点数据会删除本机档案。
 - 首页下方的关卡介绍每 6.5 秒换一章。可暂停、点箭头或菱形切换。点图查看任务，点「选择本章」，登录或游客进入后直达该章。未选章节时进入浮岛航线。
 - 点击顶栏的音符可关闭或恢复背景音乐。音乐偏好保存在本机的 `user://progress.cfg.audio.cfg`，游客与本机档案共用，不改变通关记录。
+- 没有旧存档或档案时，种子精灵会从首页开始带路。老玩家可在首页、浮岛航线、选关或训练区点「新手引导」。点「重听」可再听当前这句，点「语音开」可只看字幕。跳过引导或在引导中通关后，后续页面不再自动讲解。引导和语音偏好保存在本机的 `user://progress.cfg.guide.cfg`，各档案共用。
+
+首关「下船」会根据当前课程引导玩家添加积木、插入 Python 指令或填写 C++ 步数。金色边框标出当前操作，编辑时会按实际内容更新。点「下一步」或左箭头也能手动浏览。其他关卡可查看任务、编辑、训练模型和运行程序的通用说明。
+
+[20 段普通话旁白](assets/voice/guide) 由微软 Edge 在线语音晓伊（`zh-CN-XiaoyiNeural`，语速 +5%，音调 +24 Hz）根据[固定台词](scripts/guide_lines.gd)预先合成。游戏直接播放随包 MP3，无需联网、语音模型或 API 密钥。首页字幕跟随显示语言，配音始终使用普通话。
 
 新存档默认使用 Python。每章可单独开始，章内按顺序解锁。
 
@@ -98,6 +103,7 @@ godot --headless --path . -s tools/verify_walkthrough.gd
 godot --headless --path . -s tools/verify_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_ai_lab.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_navigation.gd
+godot --headless --path . --fixed-fps 60 -s tools/smoke_guide.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_music.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_sky_route.gd
 godot --headless --path . --fixed-fps 60 -s tools/smoke_chapter_trail.gd
@@ -117,6 +123,7 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cp
 - `test_player_profiles.gd` 检查档案创建、口令校验和路径隔离。`smoke_landing.gd` 通过界面点击验证三语轮播、选章、注册、登录与游客存档切换。
 - `smoke_navigation.gd` 测试点选、跳转、失败重试、成绩隔离和存档迁移。AI 界面鼠标测试在 `smoke_ai_lab.gd` 中。
 - `smoke_music.gd` 检查两首曲子的循环设置、连续播放、切页淡化、顶栏开关与重启后的静音状态。
+- `smoke_guide.gd` 检查旁白文件和界面联动，依次验证跳过、静音、重听、首关三种课程、失败重试、实验室和演示模式。
 - Web 和 Android 使用现有导出预设。导出 Web 后需通过 HTTP 服务打开。仓库中历史 APK 需要重新导出才能包含本版本。
 
 ## 开发入口

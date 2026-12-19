@@ -33,6 +33,7 @@ const COURSES := ["图形化", "Python", "C++"]
 const SAVE_KEYS := ["blocks_completed", "python_completed", "cpp_completed"]
 const Landing = preload("res://scripts/landing.gd")
 const IslandMusic := preload("res://scripts/island_music.gd")
+const SpiritGuide := preload("res://scripts/spirit_guide.gd")
 const MusicButton := preload("res://scripts/music_button.gd")
 const BlockWorkspace = preload("res://scripts/block_workspace.gd")
 const Board = preload("res://scripts/board.gd")
@@ -125,6 +126,8 @@ var queued_steps := 0
 var save_path := SAVE
 var guest_path: String
 var music := IslandMusic.new()
+var guide_settings := SpiritGuide.Preferences.new()
+var companion: SpiritGuide
 var profiles := PlayerProfiles.new()
 var active_level := {}
 var training_button: Button
@@ -140,6 +143,7 @@ func _ready() -> void:
 	# 内部节点不参与 clear_page() 的页面清理，也不改变首页和地图的子节点顺序。
 	add_child(music, false, Node.INTERNAL_MODE_BACK)
 	music.setup(guest_path)
+	guide_settings.setup(guest_path)
 	load_progress()
 	show_landing()
 
@@ -200,6 +204,8 @@ func show_landing() -> void:
 		remove_child(child)
 		child.queue_free()
 	var landing := Landing.new()
+	companion = SpiritGuide.new(guide_settings)
+	landing.companion = companion
 	landing.profiles = profiles
 	landing.music_button = _music_button()
 	add_child(landing)
@@ -365,6 +371,12 @@ func show_map() -> void:
 		profiles.nickname, demonstration, mode_wins(course) > 0)
 	progress_label = route.progress
 	_music_button(route.hud, Vector2(838, 29))
+	companion = SpiritGuide.new(guide_settings)
+	companion.add_launcher(route.hud, Vector2(821, 720))
+	route.hud.add_child(companion)
+	route.gesture.overlay = companion
+	companion.configure(["demo_map" if demonstration else "route"], [route.start])
+	companion.fit_on_route()
 
 func toggle_demonstration() -> void:
 	demonstration = not demonstration
@@ -431,6 +443,14 @@ func show_ice_chapter(section_index := -1, return_to := 0) -> void:
 	trail.setup(chapter, section_index, next_chapter_level(chapter),
 		completed_by_mode[course], energy_by_mode[course], demonstration, level_data, return_to)
 	_music_button(trail.hud, Vector2(876, 28))
+	companion = SpiritGuide.new(guide_settings)
+	var guide_x := 319 if demonstration or trail.hud.has_node("Panorama") else 192
+	companion.add_launcher(trail.hud, Vector2(guide_x, 28))
+	trail.hud.add_child(companion)
+	companion.position = Vector2(809, 550)
+	companion.scale = Vector2.ONE * 0.75
+	companion.configure(["demo_map" if demonstration else "trail"], [trail.action])
+	trail.gesture.overlay = companion
 
 func show_panorama() -> void:
 	music.select_track(music.route)
@@ -801,10 +821,13 @@ func open_level(index: int) -> void:
 	root_box.add_theme_constant_override("separation", 9)
 	_training_bar(top, 5)
 	var brand := top.get_child(0) as Label
+	brand.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	brand.add_theme_color_override("font_color", BoardView.PAPER)
 	brand.add_theme_font_override("font", SproutUI.new().bold)
 	progress_label.add_theme_color_override("font_color", BoardView.GOLD)
 	_music_button(top)
+	companion = SpiritGuide.new(guide_settings)
+	companion.add_launcher(top)
 	_lesson_button(button(top, "知识库", open_guide))
 	if chapter_number > 0:
 		var section := IceChapter.section_for(chapter_number, chapter)
@@ -855,6 +878,8 @@ func open_level(index: int) -> void:
 	pause_button.hide()
 	step_button.hide()
 	run_metrics = label(board_header, "", 14, BoardView.GOLD)
+	var guide_slot := Control.new()
+	left.add_child(guide_slot)
 	var preview := PanelContainer.new()
 	preview.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -971,6 +996,7 @@ func open_level(index: int) -> void:
 	map_button(rail, "科考", switch_pane.bind(2), Color("#2f9e8f"))
 	map_button(rail, "控制", switch_pane.bind(3), Color("#6679b9"))
 	switch_pane.call(1 if options.is_empty() else 0)
+	var forward: Button
 	for command: String in COMMANDS:
 		var action := command
 		var pane := commands
@@ -982,6 +1008,8 @@ func open_level(index: int) -> void:
 		var caption := ("Coder   前进 ▼   1 步" if OS.has_feature("web") else "Coder   前进 ▾   1 步") if command == "前进" else ("循环" if command == "循环 3 次" else command)
 		var flood := Color("#2f9e8f") if pane == science else Color("#4d63e3")
 		var tile := map_button(pane, caption, add_block.bind(action), flood)
+		if command == "前进":
+			forward = tile
 		tile.set_drag_forwarding(func(_position: Vector2):
 			if block_list.locked:
 				return null
@@ -1065,7 +1093,7 @@ func open_level(index: int) -> void:
 		).tooltip_text = "恢复初始代码，可撤销"
 	button(code_tools, "复制", func(): DisplayServer.clipboard_set(editor.text)).tooltip_text = "复制代码"
 	if course != 0:
-		build_palette(python)
+		forward = build_palette(python)
 	if course == 1:
 		var block_draft: Dictionary = drafts.get(Vector2i(0, level_index), {})
 		var toolbar_import := button(code_tools, "导入积木", func():
@@ -1108,6 +1136,58 @@ func open_level(index: int) -> void:
 	run_button = _lesson_button(button(board_actions, "▶  运行程序", run_program), true)
 	run_button.custom_minimum_size = Vector2(138, 42)
 	run_button.add_theme_font_override("font", SproutUI.new().bold)
+	add_child(companion)
+	companion.fit_in_lesson(guide_slot)
+	board_view.expanded_changed.connect(func(expanded: bool):
+		companion.launcher.disabled = expanded or run_button.disabled
+		companion.visible = not expanded and guide_settings.active and not run_button.disabled)
+	if demonstration:
+		companion.configure(["demo"], [run_button])
+	elif index == 0:
+		var task_panel := header.get_parent() as Control
+		match course:
+			0:
+				companion.configure(["first", "blocks", "amount", "run"], [task_panel, forward, block_list, run_button])
+				if guide_settings.active:
+					switch_pane.call(1)
+				companion.launcher.pressed.connect(func():
+					if guide_settings.active:
+						switch_pane.call(1))
+			1: companion.configure(["first", "python", "distance", "run"], [task_panel, forward, editor, run_button])
+			2: companion.configure(["first", "cpp", "run"], [task_panel, editor, run_button])
+		if not draft.is_empty():
+			guide_first_edit()
+		editor.text_changed.connect(guide_first_edit)
+	else:
+		var intro := "task"
+		var target: Control = header.get_parent()
+		if level.has("model_name") and model_accuracy.get(index, 0) < 60:
+			intro = "lab"
+			target = training_button
+		var write := "code"
+		var workspace: Control = editor
+		if course == 0:
+			write = "free" if options.is_empty() else "build"
+			workspace = block_area
+		companion.configure([intro, write, "run"], [target, workspace, run_button])
+
+func guide_first_edit() -> void:
+	if level_index != 0 or demonstration or not companion.visible:
+		return
+	var source := "\n".join(blocks) if course == 0 else editor.text
+	var code := PackedStringArray()
+	for line in source.split("\n"):
+		var statement := line.get_slice("//" if course == 2 else "#", 0).strip_edges()
+		if not statement.is_empty():
+			code.append(statement)
+	if "\n".join(code) == active_level.mode_source:
+		companion.prompt("run")
+	elif course == 2:
+		companion.prompt("cpp")
+	elif code.size() == 1 and code[0].begins_with("coder.forward("):
+		companion.prompt("amount" if course == 0 else "distance")
+	elif code.is_empty() or companion.current == "run":
+		companion.prompt("blocks" if course == 0 else "python")
 
 func initial_code() -> String:
 	if demonstration and course != 0:
@@ -1159,7 +1239,8 @@ func make_code_highlighter() -> CodeHighlighter:
 	syntax.add_color_region("//" if course == 2 else "#", "", Color("#8399b7"), true)
 	return syntax
 
-func build_palette(parent: VBoxContainer) -> void:
+func build_palette(parent: VBoxContainer) -> Button:
+	var forward: Button
 	var pages := CommandBook.pages(active_level, course == 2)
 	var palette := column(panel(parent, Color("#232e4b"), 9), 6)
 	var header := row(palette)
@@ -1187,6 +1268,8 @@ func build_palette(parent: VBoxContainer) -> void:
 		for caption: String in pages[section]:
 			var snippet: String = pages[section][caption]
 			var card := button(grid, caption, insert_snippet.bind(snippet))
+			if caption == "前进":
+				forward = card
 			card.add_theme_font_size_override("font_size", 15)
 			card.add_theme_stylebox_override("normal", style(Color("#344a76"), 8, 6))
 			card.add_theme_stylebox_override("hover", style(Color("#41649d"), 8, 6))
@@ -1205,6 +1288,7 @@ func build_palette(parent: VBoxContainer) -> void:
 		)
 		locate.add_theme_font_size_override("font_size", 13)
 		locate.custom_minimum_size.y = 28
+	return forward
 
 func insert_snippet(source: String) -> void:
 	if not editor.editable:
@@ -1319,6 +1403,7 @@ func record_blocks() -> void:
 	block_history.append(blocks.duplicate())
 	block_history_index += 1
 	refresh_blocks()
+	guide_first_edit()
 
 func restore_blocks(offset: int) -> void:
 	if block_list.locked:
@@ -1329,6 +1414,7 @@ func restore_blocks(offset: int) -> void:
 	block_history_index = target
 	blocks.assign(block_history[target])
 	refresh_blocks()
+	guide_first_edit()
 
 func clear_blocks() -> void:
 	if block_list.locked:
@@ -1496,6 +1582,8 @@ func update_metrics(collected: int, code_lines: int, moves: int, total_gems: int
 
 func set_execution_locked(locked: bool) -> void:
 	run_button.disabled = locked
+	companion.launcher.disabled = locked or not tabs.is_visible_in_tree()
+	companion.visible = not locked and guide_settings.active and tabs.is_visible_in_tree()
 	if not locked:
 		mark_line(0)
 		paused = false
@@ -1652,9 +1740,17 @@ func model_caption() -> String:
 func open_lab() -> void:
 	if has_node("TrainingLab"):
 		return
+	var current_guide := companion
+	current_guide.hide()
 	var lab := AILab.new()
 	lab.name = "TrainingLab"
 	add_child(lab)
+	lab.tree_exited.connect(func():
+		if is_instance_valid(current_guide) and current_guide.is_inside_tree() and guide_settings.active:
+			current_guide.show()
+			if current_guide.current == "lab" and model_accuracy.get(level_index, 0) >= 60:
+				current_guide.go_to(1)
+	)
 	lab.trained.connect(func(accuracy: int):
 		if demonstration:
 			demo_accuracy = accuracy
@@ -1685,9 +1781,27 @@ func show_result(success: bool, detail: String, collected: int, total: int, code
 	if demonstration:
 		score = "演示成绩    " + score
 	result.show_result(success, detail, metrics, level.skill, next_button.text, stars if success else 0, score, level_index == 2)
+	companion.hide()
+	if guide_settings.active and not demonstration:
+		var feedback := SpiritGuide.new(guide_settings)
+		result.layout.add_child(feedback)
+		feedback.position = Vector2(392, 612)
+		feedback.scale = Vector2.ONE * 0.9
+		feedback.configure(["win" if success else "retry"], [result.primary_action])
+		if success:
+			guide_settings.active = false
+			guide_settings.save()
 	result.edit_requested.connect(func():
 		remove_child(result)
 		result.queue_free()
+		if guide_settings.active and not demonstration:
+			if level_index == 0:
+				companion.show()
+				guide_first_edit()
+			else:
+				companion.go_to(1)
+		else:
+			companion.sync_visibility()
 		if course == 0:
 			block_list.grab_focus()
 		else:

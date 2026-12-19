@@ -10,6 +10,7 @@ const Gallery := preload("res://scripts/landing_gallery.gd")
 const Copy := preload("res://scripts/landing_text.gd")
 const UI := preload("res://scripts/sprout_ui.gd")
 const MusicButton := preload("res://scripts/music_button.gd")
+const SpiritGuide := preload("res://scripts/spirit_guide.gd")
 const LANGUAGES := ["简体中文", "繁體中文", "English"]
 
 var profiles: Profiles
@@ -29,6 +30,7 @@ var adventure: Button
 var gallery := Gallery.new()
 var locale_menu := MenuButton.new()
 var music_button: MusicButton
+var companion: SpiritGuide
 var language := 0
 var creating := false
 var error := ""
@@ -62,9 +64,15 @@ func _ready() -> void:
 		form.visible = not opened
 		locale_menu.visible = not opened
 		if music_button:
-			music_button.visible = not opened)
+			music_button.visible = not opened
+		if companion:
+			companion.launcher.visible = not opened
+			companion.visible = not opened and companion.prefs.active)
 	gallery.chapter_chosen.connect(func(_index: int): refresh_hint())
 	ui.place(content, gallery, Rect2(0, 0, 1280, 800))
+	if companion:
+		companion.add_launcher(content)
+		ui.place(content, companion, Rect2(Vector2(632, 604), SpiritGuide.SIZE))
 	select_language(language)
 	resized.connect(layout)
 	layout()
@@ -82,6 +90,8 @@ func layout() -> void:
 	locale_menu.position = Vector2(area.end.x - 187, area.position.y + 32)
 	if music_button:
 		music_button.position = locale_menu.position - Vector2(music_button.size.x + 10, 0)
+	if companion:
+		companion.launcher.position = locale_menu.position - Vector2(178, 0)
 	gallery.dim.position = area.position
 	gallery.dim.size = area.size
 
@@ -181,6 +191,8 @@ func refresh_form() -> void:
 	submit.text = words("创建并出发" if creating else "开始冒险")
 	switch_mode.text = words("已有档案" if creating else "创建档案")
 	adventure.text = words("游客进入")
+	if companion:
+		companion.configure(["profile" if creating else "welcome"], [nickname if creating else adventure], language)
 	refresh_hint()
 
 func build_language_menu() -> void:

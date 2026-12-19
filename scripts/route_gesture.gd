@@ -19,6 +19,7 @@ var _pointer := NONE
 var _origin: Vector2
 var _target: Button
 var _gesture := Gesture.TAP
+var overlay: Control
 
 func _init(stage: Control, band: Vector2, hit: Callable) -> void:
 	_stage = stage
@@ -51,6 +52,10 @@ func _point(point: Vector2) -> Vector2:
 func _contact(id: int, event: InputEvent, position_in_view: Vector2) -> void:
 	var point := _point(position_in_view)
 	if not active() and (not event.is_pressed() or point.y < _band.x or point.y >= _band.y):
+		return
+	# 从讲解卡上按下时交给 GUI，已经开始的地图拖动仍能在卡片上松手。
+	if (not active() and is_instance_valid(overlay) and overlay.is_visible_in_tree()
+			and overlay.get_global_rect().has_point(position_in_view)):
 		return
 	_stage.get_viewport().set_input_as_handled()
 	if event.device == InputEvent.DEVICE_ID_EMULATION:

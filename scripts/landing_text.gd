@@ -4,6 +4,22 @@ const Catalog = preload("res://scripts/ice_chapter.gd")
 
 # 语言顺序与首页菜单一致。标题和知识点的简体原文来自课程目录。
 const WORDS := {
+	"种子精灵": ["種子精靈", "Seed Spirit"],
+	"初遇": ["初遇", "Welcome"],
+	"新手引导": ["新手引導", "Quick tour"],
+	"收起引导": ["收起引導", "Hide tour"],
+	"跳过": ["跳過", "Skip"],
+	"语音开": ["語音開", "Voice on"],
+	"语音关": ["語音關", "Voice off"],
+	"开启旁白": ["開啟旁白", "Turn on Mandarin narration"],
+	"关闭旁白": ["關閉旁白", "Turn off Mandarin narration"],
+	"重听": ["重聽", "Replay"],
+	"嗨，我是种子精灵！点「游客进入」，\n咱们马上出发。也可以先创建自己的档案。": [
+		"嗨，我是種子精靈！點「訪客進入」，\n咱們馬上出發。也可以先建立自己的檔案。",
+		"Hi, I'm the Seed Spirit! Choose Play as guest to start right away, or create your own profile first."],
+	"给自己取个冒险昵称，\n再设一个四位数字口令。下次就能接着玩啦！": [
+		"給自己取個冒險暱稱，\n再設一個四位數字密碼。下次就能接著玩啦！",
+		"Pick an adventure nickname and a four-digit PIN. You'll use them to continue your journey next time!"],
 	"本机登录": ["本機登入", "Local login"],
 	"创建档案": ["建立檔案", "New profile"],
 	"冒险家昵称": ["冒險家暱稱", "Nickname"],
