@@ -74,6 +74,14 @@ func verify(number: int) -> void:
 
 	var code_lines: int = level.code_target
 	var steps := program.metric_moves()
+	if number == 13:
+		var lap := Program.new()
+		lap.run("for i in range(4):\n    coder.forward(3)\n    right()", world.tiles, world.gems,
+			level.animals, Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 100))
+		if not lap.error.is_empty() or lap.position != world.start or lap.visited.size() != 12:
+			problems.append("方环四边各走三格后应回到起点")
+		if Rules.failure(level, lap).is_empty() or program.steps != lap.steps + ["move()"]:
+			problems.append("方环出口距起点还差一格")
 	if number == 14:
 		var lap := Program.new()
 		var route := Rules.features(level, world.start, world.vehicles, 100)
