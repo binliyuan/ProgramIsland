@@ -96,6 +96,15 @@ func verify(number: int) -> void:
 			Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 0))
 		if early_photo.error.is_empty() or early_photo.photographed != 0:
 			problems.append("企鹅还没吃到鱼时不能拍照")
+	if number == 30:
+		var jumps := Program.new()
+		jumps.run("for i in range(3):\n    move()\n    jump()", world.tiles, world.gems, level.animals,
+			Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 0))
+		if not jumps.error.is_empty() or jumps.position + Vector2i.RIGHT != level.goal \
+				or Rules.failure(level, jumps).is_empty():
+			problems.append("跳过第三条裂缝后应距信标一格，尚未通关")
+		if program.steps != jumps.steps + ["move()"] or Rules.stars(level, program.rows.size(), steps) != 3:
+			problems.append("循环结束后再前进一步应取得三星")
 	if number == 34:
 		var filled := String(level.get("starter", "")).replace("if ___:", "if can_move():").replace("___", "right()")
 		if filled != level.source or level.answer != filled:
