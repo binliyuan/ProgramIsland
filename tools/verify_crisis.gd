@@ -6,6 +6,7 @@ extends SceneTree
 const CHAPTER := preload("res://scripts/antarctic_crisis.gd")
 const Program := preload("res://scripts/program.gd")
 const Rules := preload("res://scripts/campaign_rules.gd")
+const EXIT_DISTANCES := {3: 1}
 
 var failures := 0
 
@@ -46,6 +47,12 @@ func parse_map(level: Dictionary) -> Dictionary:
 		gems[cell] = true
 	return {"tiles": tiles, "gems": gems, "vehicles": vehicles, "start": start}
 
+func try_route(level: Dictionary, world: Dictionary, code: String) -> Program:
+	var attempt := Program.new()
+	attempt.run(code, world.tiles, world.gems, level.animals, Program.INVALID_CELL,
+		Rules.features(level, world.start, world.vehicles, 100))
+	return attempt
+
 func verify(number: int) -> void:
 	var level: Dictionary = CHAPTER.build(number)
 	if level.is_empty():
@@ -74,6 +81,16 @@ func verify(number: int) -> void:
 
 	var code_lines: int = level.code_target
 	var steps := program.metric_moves()
+	if EXIT_DISTANCES.has(number):
+		var remaining: int = EXIT_DISTANCES[number]
+		var loop_only := try_route(level, world, String(level.source).rsplit("\n", true, 1)[0])
+		if not loop_only.error.is_empty() or Rules.failure(level, loop_only).is_empty() \
+				or level.goal != loop_only.position + Vector2i.RIGHT * remaining:
+			problems.append("只执行循环应停在信标前 %d 格" % remaining)
+		if not ("循环外再前进 %d 格" % remaining) in level.hint:
+			problems.append("提示应说明循环后的直行距离")
+		if not Rules.failure(level, program).is_empty() or Rules.stars(level, program.rows.size(), steps) != 3:
+			problems.append("完成循环并走到信标应获三星")
 	if number == 13:
 		var lap := Program.new()
 		lap.run("for i in range(4):\n    coder.forward(3)\n    right()", world.tiles, world.gems,
