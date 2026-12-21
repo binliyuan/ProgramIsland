@@ -78,6 +78,15 @@ func verify(number: int) -> void:
 		problems.append("步数目标为 0")
 	if steps > int(level.step_target):
 		problems.append("步数 %d 超出上限 %d" % [steps, int(level.step_target)])
+	if number == 23:
+		var feed_index := program.steps.find("feed()")
+		if level.feed_target != 1 or level.snap_target != 1 or feed_index < 0 or program.steps.find("snap()") != feed_index + 1:
+			problems.append("应给同一只企鹅喂食一次，紧接着原地拍照一次")
+		var early_photo := Program.new()
+		early_photo.run("coder.forward(3)\nsnap()\nfeed()", world.tiles, world.gems, level.animals,
+			Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 0))
+		if early_photo.error.is_empty() or early_photo.photographed != 0:
+			problems.append("企鹅还没吃到鱼时不能拍照")
 	if number == 34:
 		var filled := String(level.get("starter", "")).replace("if ___:", "if can_move():").replace("___", "right()")
 		if filled != level.source or level.answer != filled:
