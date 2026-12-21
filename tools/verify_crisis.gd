@@ -74,6 +74,22 @@ func verify(number: int) -> void:
 
 	var code_lines: int = level.code_target
 	var steps := program.metric_moves()
+	if number == 19:
+		var entrance: Vector2i = world.start + Vector2i.RIGHT
+		for offset in [Vector2i(2, 0), Vector2i(2, 2), Vector2i(0, 2)]:
+			if not program.visited.has(entrance + offset):
+				problems.append("接驳路线没有经过环线转角 %s" % offset)
+		if program.metric_ride() != 4 or program.move_count != 5 or program.turn_count != 4:
+			problems.append("参考程序应驾驶四格、步行五格，合计右转四次")
+		if not Rules.failure(level, program).is_empty():
+			problems.append("接驳路线未完成巡查")
+		var skip := Program.new()
+		skip.run("board()\ndisembark()\nmove()", world.tiles, world.gems, level.animals,
+			Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 100))
+		if not skip.error.is_empty() or skip.position != level.goal:
+			problems.append("测试路线应能在入口下车后一步到达信标")
+		elif Rules.failure(level, skip).is_empty():
+			problems.append("原地下车直接走到信标不应通过环线巡查")
 	if number == 44:
 		var direct := Program.new()
 		direct.run("right()\nmove()\nright()\nmove()", world.tiles, world.gems, level.animals,
