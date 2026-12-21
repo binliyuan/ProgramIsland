@@ -78,6 +78,15 @@ func verify(number: int) -> void:
 		problems.append("步数目标为 0")
 	if steps > int(level.step_target):
 		problems.append("步数 %d 超出上限 %d" % [steps, int(level.step_target)])
+	if number == 7:
+		var corner := Program.new()
+		corner.run("coder.forward(2)\nleft()\ncoder.forward(2)\nleft()", world.tiles, world.gems,
+			level.animals, Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 0))
+		if not corner.error.is_empty() or corner.position + Vector2i.LEFT * 2 != level.goal \
+				or Rules.failure(level, corner).is_empty():
+			problems.append("第二次左转后应距信标两格，尚未通关")
+		if program.steps != corner.steps + ["move()", "move()"]:
+			problems.append("两次左转后还应直走两步到信标")
 	if number == 23:
 		var feed_index := program.steps.find("feed()")
 		if level.feed_target != 1 or level.snap_target != 1 or feed_index < 0 or program.steps.find("snap()") != feed_index + 1:
