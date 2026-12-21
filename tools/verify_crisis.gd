@@ -9,6 +9,7 @@ const Rules := preload("res://scripts/campaign_rules.gd")
 const EXIT_DISTANCES := {3: 1, 4: 3, 5: 2}
 const ROUTE_HINTS := {
 	47: {"detail": "先走 1 格再跳", "wrong": "coder.forward(3)\nright()\njump()", "error": "裂缝"},
+	48: {"detail": "先拍照再右转", "wrong": "coder.forward(2)\nright()\nsnap()", "error": "没有可拍照的企鹅"},
 }
 
 var failures := 0
