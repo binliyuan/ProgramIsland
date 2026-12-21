@@ -78,6 +78,15 @@ func verify(number: int) -> void:
 		problems.append("步数目标为 0")
 	if steps > int(level.step_target):
 		problems.append("步数 %d 超出上限 %d" % [steps, int(level.step_target)])
+	if number == 5:
+		var compact := Program.new()
+		compact.run("coder.forward(2)\ncollect()\ncoder.forward(2)\ncollect()\ncoder.forward(2)", world.tiles,
+			world.gems, level.animals, Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 0))
+		if code_lines != 7 or program.rows.size() != 7 or program.steps != compact.steps or steps != 6:
+			problems.append("逐格走到两枚晶体与每次走两格应走过同一条六格路线")
+		for run in [program, compact]:
+			if not Rules.failure(level, run).is_empty() or Rules.stars(level, run.rows.size(), run.metric_moves()) != 3:
+				problems.append("逐格走和合并前进都应能采齐两枚晶体并获得三星")
 	if number == 7:
 		var corner := Program.new()
 		corner.run("coder.forward(2)\nleft()\ncoder.forward(2)\nleft()", world.tiles, world.gems,
