@@ -73,6 +73,15 @@ func verify(number: int) -> void:
 
 	var code_lines: int = level.code_target
 	var steps := program.metric_moves()
+	if number == 60:
+		var sample_lines := {}
+		for i in program.steps.size():
+			if program.steps[i] == "collect()":
+				sample_lines[program.step_lines[i]] = true
+		if sample_lines.size() != 1 or program.steps.count("collect()") != 3:
+			problems.append("应在同一条循环指令中完成三次采样")
+		if code_lines != 10 or steps != 16 or program.photographed != 2:
+			problems.append("终关应以 10 行、16 步完成两次拍照并返回信标")
 	# 驾驶不计入步数（与官方「载人状态下被动移动不计步」一致），
 	# 所以只校验门槛值本身有效，不要求参考解的步数大于 0
 	if code_lines <= 0:
