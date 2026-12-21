@@ -7,6 +7,9 @@ const CHAPTER := preload("res://scripts/antarctic_crisis.gd")
 const Program := preload("res://scripts/program.gd")
 const Rules := preload("res://scripts/campaign_rules.gd")
 const EXIT_DISTANCES := {3: 1, 4: 3, 5: 2}
+const ROUTE_HINTS := {
+	47: {"detail": "先走 1 格再跳", "wrong": "coder.forward(3)\nright()\njump()", "error": "裂缝"},
+}
 
 var failures := 0
 
@@ -154,6 +157,16 @@ func verify(number: int) -> void:
 		for corner in [Vector2i(3, 0), Vector2i(0, 4), Vector2i(-4, 1)]:
 			if not level.get("checkpoints", []).has(world.start + corner):
 				problems.append("雪道折返点 %s 缺少路标" % corner)
+	if ROUTE_HINTS.has(number):
+		var route: Dictionary = ROUTE_HINTS[number]
+		var wrong := try_route(level, world, route.wrong)
+		if not route.error in wrong.error:
+			problems.append("错误操作未按预期被拦截：" + route.wrong)
+		if not route.detail in level.hint:
+			problems.append("路线提示缺少关键步骤：" + route.detail)
+		var correct := try_route(level, world, level.source)
+		if not Rules.failure(level, correct).is_empty() or Rules.stars(level, correct.rows.size(), correct.metric_moves()) != 3:
+			problems.append("按正确顺序行动应获三星")
 	if number == 60:
 		var sample_lines := {}
 		for i in program.steps.size():
