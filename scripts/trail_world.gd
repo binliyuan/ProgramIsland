@@ -1,6 +1,7 @@
 extends Node3D
 
 ## 以正交投影布置关卡。各站与索桥一起移动，入口由镜头反投影定位。
+const Catalog := preload("res://scripts/ice_chapter.gd")
 const Islands := preload("res://scripts/trail_islands.gd")
 const Hero := preload("res://assets/characters/xiaoya/xiaoya.glb")
 const Spirit := preload("res://scripts/seed_spirit.gd")
@@ -98,7 +99,7 @@ func add_page(page: int, first: int, count: int) -> void:
 		island.position = pos
 		stations[number] = island
 		var won := _done.has(number)
-		var open := _demo or won or number == _next
+		var open := _demo or won or Catalog.unlocked(number, _chapter, _next)
 		var color := Color("#ffd267") if won else (Color("#31dbc0") if open else Color("#70bacc"))
 		_dial(island, color, open)
 		var token := Node3D.new()

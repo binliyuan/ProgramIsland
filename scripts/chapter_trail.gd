@@ -100,13 +100,16 @@ func setup(index: int, start_section: int, next: int, completed: Array, energy: 
 	var night := chapter >= Catalog.FIRST_AI
 	sky.texture = Art.sky(true) if night else DAY
 	var counts := Catalog.chapter_counts(chapter)
-	var total := Catalog.chapter_level_count(chapter)
+	var total := Catalog.main_level_count(chapter)
+	var wins := 0
 	var score := 0
-	for n in range(1, total + 1):
+	for n in range(1, Catalog.chapter_level_count(chapter) + 1):
 		var id := Catalog.level_id(n, chapter)
 		if completed.has(id):
 			done[n] = energy.get(id, 0)
-			score += done[n]
+			if n <= total:
+				wins += 1
+				score += done[n]
 	var number := 1
 	var initial := return_to if return_to > 0 else first_open
 	for s in counts.size():
@@ -121,7 +124,7 @@ func setup(index: int, start_section: int, next: int, completed: Array, energy: 
 	if start_section >= 0 and start_section < counts.size() and start_section != pages[page].x:
 		page = section_pages[start_section]
 	world.setup(chapter, first_open, done, demo, night)
-	_header(score, total, night)
+	_header(wins, score, total, night)
 	_tabs(counts)
 	_footer()
 	_select_page(page, initial)
@@ -158,7 +161,7 @@ func _paint(button: Button, fill: Color, ink: Color) -> void:
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		button.add_theme_color_override(state, ink)
 
-func _header(score: int, total: int, night: bool) -> void:
+func _header(wins: int, score: int, total: int, night: bool) -> void:
 	var back := _pill(hud, "BackToMap", Rect2(30, 26, 150, 49), "    浮岛航线", back_requested.emit)
 	ui.place(back, UI.Ornament.new("left", GOLD), Rect2(10, 9, 31, 31))
 	if demo:
@@ -193,7 +196,7 @@ func _header(score: int, total: int, night: bool) -> void:
 	ui.place(hud, Icon.new("wings", GOLD), Rect2(465, 71, 350, 23))
 	var tally := _panel(hud, Rect2(936, 26, 314, 49))
 	ui.place(tally, Icon.new("flag", MINT), Rect2(16, 13, 23, 23))
-	ui.label(tally, Rect2(42, 0, 100, 49), 16, PAPER, true).text = "本章 %d/%d" % [done.size(), total]
+	ui.label(tally, Rect2(42, 0, 100, 49), 16, PAPER, true).text = "本章 %d/%d" % [wins, total]
 	ui.place(tally, Icon.new("star", GOLD), Rect2(151, 13, 23, 23))
 	ui.label(tally, Rect2(175, 0, 128, 49), 16, GOLD, true).text = "能量 %s/%d" % [Rules.units(score), total * (7 if night else 3)]
 
@@ -244,8 +247,13 @@ func _footer() -> void:
 func _id(number: int) -> int:
 	return Catalog.level_id(number, chapter)
 
+func _caption(number: int) -> String:
+	if Catalog.is_extra(number, chapter):
+		return "加练 %02d" % Catalog.display_number(number, chapter)
+	return "第 %02d 关" % number
+
 func _available(number: int) -> bool:
-	return demo or done.has(number) or number <= first_open
+	return demo or done.has(number) or Catalog.unlocked(number, chapter, first_open)
 
 func _lesson(number: int) -> Dictionary:
 	if not lessons.has(number):
@@ -266,8 +274,13 @@ func _select_page(index: int, target := -1) -> void:
 	previous.modulate.a = 0.4 if previous.disabled else 1.0
 	following.modulate.a = 0.4 if following.disabled else 1.0
 	var end := group.y + group.z - 1
-	var label := "%02d – %02d" % [group.y, end] if group.z > 1 else "%02d" % end
-	hud_range.text = "%s   /   %02d" % [label, Catalog.chapter_level_count(chapter)]
+	var first_label := Catalog.display_number(group.y, chapter)
+	var last_label := Catalog.display_number(end, chapter)
+	var label := "%02d – %02d" % [first_label, last_label] if group.z > 1 else "%02d" % last_label
+	if Catalog.is_extra(group.y, chapter):
+		hud_range.text = "加练 %s / %02d" % [label, Catalog.EXTRA_SIZE]
+	else:
+		hud_range.text = "%s   /   %02d" % [label, Catalog.main_level_count(chapter)]
 	var here := first_open if first_open >= group.y and first_open <= end else group.y
 	if target >= group.y and target <= end:
 		here = target
@@ -315,7 +328,7 @@ func _marker(n: int) -> void:
 	tag.name = "Tag"
 	var no := ui.label(tag, Rect2(7, 6, 36, 36), 16, UI.INK, true)
 	no.name = "Number"
-	no.text = "%02d" % n
+	no.text = "%02d" % Catalog.display_number(n, chapter)
 	var title := ui.label(tag, Rect2(45, 1, 123, 46), 16 if name_text.length() > 6 else 18, PAPER, true)
 	title.name = "Title"
 	title.text = name_text
@@ -323,7 +336,7 @@ func _marker(n: int) -> void:
 	var icon := Icon.new("star" if done.has(n) else ("go" if available else "lock"), GOLD)
 	icon.name = "State"
 	ui.place(tag, icon, Rect2(167,13,22,22))
-	b.accessibility_name = "第 %d 关 %s %s" % [n, name_text, "已通关" if done.has(n) else ("可挑战" if available else "待解锁")]
+	b.accessibility_name = "%s %s %s" % [_caption(n), name_text, "已通关" if done.has(n) else ("可挑战" if available else "待解锁")]
 	b.focus_entered.connect(_inspect.bind(n))
 	_tint(n, false)
 
@@ -357,7 +370,7 @@ func _preview(n: int) -> void:
 	world.focus = n
 	_tint(n, true)
 	var item := _lesson(n)
-	heading.text = "%02d   %s    ·    %s" % [n, item.name, item.skill]
+	heading.text = "%s   %s    ·    %s" % [_caption(n), item.name, item.skill]
 	task.text = item.task
 	task.tooltip_text = task.text
 	var status := "待解锁"
@@ -367,14 +380,20 @@ func _preview(n: int) -> void:
 		status = "已通关    能量 %s" % Rules.units(done[n])
 	elif _available(n):
 		status = "可挑战"
+	if Catalog.is_extra(n, chapter):
+		status += "    不计入主线"
 	metrics.text = "代码目标 %d 行      步数目标 %d      %s" % [item.code_target, item.step_target, status]
 	preview.show_level(item, chapter)
 	if demo:
 		action.text = "观看演示"
 	elif not _available(n):
 		action.text = "返回第 %02d 关" % first_open
+	elif done.has(n):
+		action.text = "再次挑战"
+	elif Catalog.is_extra(n, chapter):
+		action.text = "开始加练"
 	else:
-		action.text = "再次挑战" if done.has(n) else ("开始挑战" if n == 1 else "继续学习")
+		action.text = "开始挑战" if n == 1 else "继续学习"
 
 func _start() -> void:
 	if _available(selected):

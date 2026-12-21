@@ -153,7 +153,7 @@ func select_slide(index: int, animated := true) -> void:
 	refresh()
 
 func refresh() -> void:
-	var count := Catalog.chapter_level_count(active_slide)
+	var count := Catalog.main_level_count(active_slide)
 	var heading := "%s   ·   %s" % [words("第 %02d 章") % (active_slide + 1), words("共 %d 关") % count]
 	caption.text = heading
 	badge.text = words("关卡介绍")

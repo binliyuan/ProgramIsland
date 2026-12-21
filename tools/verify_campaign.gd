@@ -4,13 +4,20 @@ const Catalog = preload("res://scripts/ice_chapter.gd")
 const Program = preload("res://scripts/program.gd")
 const Rules = preload("res://scripts/campaign_rules.gd")
 const Cpp = preload("res://scripts/cpp_course.gd")
-const COUNTS := [40, 60, 100, 90, 70, 80, 100, 80, 80, 80, 80, 20, 20, 20]
+const MAIN_SECTIONS := [
+	[5, 5, 10, 20], [10, 10, 20, 20], [20, 20, 20, 20], [20, 20, 20, 20, 10],
+	[20, 20, 10, 20], [20, 20, 20, 20], [20, 20, 20, 20, 20], [10, 20, 20, 10, 20],
+	[20, 10, 10, 20, 20], [20, 20, 20, 10, 10], [20, 20, 10, 10, 20],
+	[4, 6, 5, 5], [5, 5, 5, 5], [5, 5, 5, 5]
+]
 var failures := 0
 var ids := {}
 var fingerprints := {}
 var advanced_routes := {}
 var advanced_programs := {}
 var total_energy := 0
+var main_energy := 0
+var main_count := 0
 
 func check(ok: bool, message: String) -> void:
 	if not ok:
@@ -23,7 +30,11 @@ func _initialize() -> void:
 		check(Catalog.build_id(invalid).is_empty(), "无效编号 %d" % invalid)
 	for ch in Catalog.CHAPTER_COUNT:
 		var count := Catalog.chapter_level_count(ch)
-		check(count == COUNTS[ch], "关卡数量 %d" % ch)
+		var sections := Catalog.chapter_counts(ch)
+		var expected: Array = MAIN_SECTIONS[ch]
+		check(sections.slice(0, expected.size()) == expected, "主线分节 %d" % (ch + 1))
+		check(Catalog.main_level_count(ch) == expected.reduce(func(a, b): return a + b), "主线总数 %d" % (ch + 1))
+		check(sections.slice(expected.size()) == ([20] if ch == 2 else []), "加练分节 %d" % (ch + 1))
 		check(Catalog.chapter_sections(ch).size() == Catalog.chapter_counts(ch).size(), "分节 %d" % ch)
 		var before := failures
 		for n in range(1, count + 1):
@@ -31,8 +42,11 @@ func _initialize() -> void:
 		print("%02d %s  %d 关，失败 %d 项" % [ch + 1, Catalog.chapter_title(ch), count, failures - before])
 	check(advanced_routes.size() == 760 and advanced_programs.size() == 760, "进阶题数量")
 	check(ids.size() == 920, "ID 数量")
+	check(main_count == 900 and main_energy == 294000, "主线应为 900 关和 2940 能量")
 	check(total_energy == 300000, "参考程序应能取得 3000 能量")
-	print("关卡 %d  题面与程序组合 %d  能量 %s  失败 %d" % [
+	print("主线 %d 关  能量 %s  加练 %d 关  能量 %s" % [
+		main_count, Rules.units(main_energy), ids.size() - main_count, Rules.units(total_energy - main_energy)])
+	print("关卡 %d  题面与程序组合 %d  合计能量 %s  失败 %d" % [
 		ids.size(), fingerprints.size(), Rules.units(total_energy), failures])
 	quit(1 if failures else 0)
 
@@ -94,7 +108,16 @@ func verify(ch: int, n: int) -> void:
 		var exercise := Program.new()
 		exercise.run(level.starter, tiles, gems, level.animals, Program.INVALID_CELL, options)
 		check(not Rules.failure(level, exercise).is_empty(), key + "初始填空程序直接通关")
-	if ch == 2 and n == 22:
+	if Catalog.is_main_id(id):
+		main_energy += score
+		main_count += 1
+	if ch == 2:
+		var old_number := n if n <= 20 else (n + 20 if n <= 80 else n - 60)
+		check(id == 200 + old_number and Catalog.is_main_id(id) == (n <= 80), key + "旧编号与主线归属")
+		var old_level := Catalog.CourseContent.build(ch, old_number)
+		for field in ["map", "source", "starter", "task", "name", "goal", "code_target", "step_target"]:
+			check(level[field] == old_level[field], key + "旧存档题目应保持一致 " + field)
+	if id == 222:
 		check(level.source.count("coder.forward(step)") == 3 and level.source.count("step = ") == 3,
 			key + "三段路均需读取更新后的变量")
 	if ch == 10 and n == 28:

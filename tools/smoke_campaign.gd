@@ -7,6 +7,7 @@ const MODES := ["blocks", "python", "cpp"]
 const MAIN := preload("res://Main.tscn")
 var failures := 0
 var played := 0
+var main_played := 0
 var path := OS.get_temp_dir().path_join("program-island-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()])
 
 func check(ok: bool, detail: String) -> void:
@@ -60,11 +61,12 @@ func play() -> void:
 		await process_frame
 		var section := -1
 		var count := Catalog.chapter_level_count(ch)
+		var main_count := Catalog.main_level_count(ch)
 		for number in range(1, count + 1):
 			if filter_chapter >= 0:
 				if number != filter_number:
 					continue
-			elif number > 1 and number < count and not all_levels:
+			elif number > 1 and number < count and number != main_count and not all_levels:
 				continue
 			var id := Catalog.level_id(number, ch)
 			var group := Catalog.section_for(number, ch)
@@ -128,10 +130,15 @@ func play() -> void:
 			var tasks: String = game.run_metrics.text.split(" ")[1]
 			check(tasks.get_slice("/", 0) == tasks.get_slice("/", 1) and tasks != "0/0", "任务计数 %d %s" % [id, tasks])
 			check(game.energy_by_mode[mode].get(id, -1) == (700 if level.has("model_name") else 300), "能量 %d" % id)
-			if all_levels and number == count and ch + 1 < chapters:
+			if number <= main_count:
+				main_played += 1
+			if all_levels and number == main_count and ch + 1 < chapters:
 				game.next_button.pressed.emit()
 				await process_frame
 				check(game.chapter == ch + 1, "跨章 %d" % id)
+				if main_count < count:
+					game.open_chapter(ch)
+					await process_frame
 			played += 1
 		print("3D  第 %d 章  累计 %d 关  失败 %d" % [ch + 1, played, failures])
 	var saved: String = game.progress_text()
@@ -139,7 +146,7 @@ func play() -> void:
 	await process_frame
 	game = launch()
 	await process_frame
-	check(game.course == mode and game.mode_wins(mode) == played and game.progress_text() == saved, "重新载入 " + game.progress_text())
+	check(game.course == mode and game.mode_wins(mode) == main_played and game.progress_text() == saved, "重新载入 " + game.progress_text())
 	for other in MODES.size():
 		if other != mode:
 			check(game.mode_wins(other) == 0 and game.accuracy_by_mode[other].is_empty(), "语言隔离")
@@ -148,7 +155,9 @@ func play() -> void:
 	if filter_chapter >= 0:
 		check(played == 1, "单关验证应只运行指定关卡")
 	if all_levels:
-		check(played == 920 and "3000/3000" in saved, "总进度 " + saved)
+		check(played == 920 and main_played == 900 and "2940/2940" in saved, "总进度 " + saved)
+		for id in range(221, 241):
+			check(game.energy_by_mode[mode].get(id) == 300 and game.completed_by_mode[mode].has(id), "加练读档 %d" % id)
 	game.switch_course(1)
 	game.open_level(0)
 	game.editor.text = "right()"

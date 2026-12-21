@@ -254,7 +254,7 @@ func _make_marker(index: int) -> void:
 	var tag := _pill(entry, Rect2(0, radius * 2 - 4, w, 69), DEEP, 20)
 	tag.name = "Tag"
 	tag.pivot_offset.x = w * 0.5
-	var count := Catalog.chapter_level_count(index)
+	var count := Catalog.main_level_count(index)
 	var complete := counts[index] == count
 	var badge := _pill(tag, Rect2(10, 13, 43, 43), GOLD if complete else Color("#fffae6"), 22)
 	var no := ui.label(badge, Rect2(0, 0, 43, 43), 18, UI.INK, true)

@@ -292,14 +292,13 @@ func base(section: String) -> HBoxContainer:
 func mode_total(_mode: int) -> int:
 	var total := 0
 	for page in IceChapter.CHAPTER_COUNT:
-		total += IceChapter.chapter_level_count(page)
+		total += IceChapter.main_level_count(page)
 	return total
 
 func mode_wins(mode: int) -> int:
 	var wins := 0
 	for id: int in completed_by_mode[mode]:
-		var page := IceChapter.chapter_of_id(id)
-		if page >= 0:
+		if IceChapter.is_main_id(id):
 			wins += 1
 	return wins
 
@@ -308,8 +307,7 @@ func progress_text() -> String:
 		return "全关演示    ·    不保存成绩"
 	var energy := 0
 	for id: int in completed_by_mode[course]:
-		var page := IceChapter.chapter_of_id(id)
-		if page >= 0:
+		if IceChapter.is_main_id(id):
 			energy += int(energy_by_mode[course].get(id, 100))
 	var total := mode_total(course)
 	var maximum := total * 3
@@ -384,13 +382,13 @@ func toggle_demonstration() -> void:
 
 func chapter_completed(chapter_index: int) -> int:
 	var wins := 0
-	var count := IceChapter.chapter_level_count(chapter_index)
+	var count := IceChapter.main_level_count(chapter_index)
 	for number in range(1, count + 1):
 		wins += int(completed_by_mode[course].has(IceChapter.level_id(number, chapter_index)))
 	return wins
 
 func next_chapter_level(chapter_index: int) -> int:
-	var count := IceChapter.chapter_level_count(chapter_index)
+	var count := IceChapter.main_level_count(chapter_index)
 	for number in range(1, count + 1):
 		if not completed_by_mode[course].has(IceChapter.level_id(number, chapter_index)):
 			return number
@@ -415,7 +413,7 @@ func resume_route() -> void:
 	var ai := chapter_slide == IceChapter.FIRST_AI
 	var end := IceChapter.CHAPTER_COUNT if ai else IceChapter.FIRST_AI
 	for page in range(IceChapter.FIRST_AI if ai else 0, end):
-		if chapter_completed(page) < IceChapter.chapter_level_count(page):
+		if chapter_completed(page) < IceChapter.main_level_count(page):
 			open_level(IceChapter.level_id(next_chapter_level(page), page))
 			return
 	open_chapter(end - 1)
@@ -575,7 +573,7 @@ func show_ice_levels(section: int, first: int) -> void:
 		var number: int = first + ordinal
 		var id := IceChapter.level_id(number, chapter)
 		var won := completed_by_mode[course].has(id)
-		var choice := map_button(grid, "%02d  %s%s" % [number,
+		var choice := map_button(grid, "%02d  %s%s" % [IceChapter.display_number(number, chapter),
 			IceChapter.location_name_id(id), " ✓" if won else ""], func():
 			dialog.queue_free()
 			open_level(id)
@@ -583,7 +581,7 @@ func show_ice_levels(section: int, first: int) -> void:
 		expand(choice)
 		choice.clip_text = true
 		choice.tooltip_text = choice.text
-		choice.disabled = not demonstration and not won and number > first_unfinished
+		choice.disabled = not demonstration and not won and not IceChapter.unlocked(number, chapter, first_unfinished)
 		if id == level_index:
 			scroll.ensure_control_visible.call_deferred(choice)
 	dialog.popup_centered()
@@ -811,6 +809,7 @@ func open_level(index: int) -> void:
 	elif chapter >= 0 and (chapter < chapter_slide or chapter >= chapter_slide + 4):
 		chapter_slide = clampi(chapter, 0, IceChapter.FIRST_AI - 4)
 	var chapter_number := IceChapter.level_number(index)
+	var extra := IceChapter.is_extra(chapter_number, chapter)
 	debug_line = -1
 	paused = false
 	queued_steps = 0
@@ -842,7 +841,10 @@ func open_level(index: int) -> void:
 	var briefing := column(header, 3)
 	expand(briefing)
 	var subtitle := IceChapter.chapter_title(chapter) if chapter >= 0 else "独立练习"
-	label(briefing, "%s  /  %02d  %s   ·   %s" % [subtitle, chapter_number if chapter_number > 0 else index, level.name, level.skill], 23, Color.WHITE)
+	if extra:
+		subtitle += " · 加练"
+	var display_number := IceChapter.display_number(chapter_number, chapter) if chapter_number > 0 else index
+	label(briefing, "%s  /  %02d  %s   ·   %s" % [subtitle, display_number, level.name, level.skill], 23, Color.WHITE)
 	var task_text := String(level.task)
 	if level.get("auto_collect", false) and not "自动" in task_text:
 		task_text += "  经过晶体会自动拾取。"
@@ -924,10 +926,17 @@ func open_level(index: int) -> void:
 		next_action = show_ice_chapter
 		next_caption = "返回章节"
 		var pending := next_chapter_level(chapter)
-		if not demonstration and pending < chapter_number:
+		if extra:
+			if chapter_number < IceChapter.chapter_level_count(chapter):
+				next_action = open_level.bind(IceChapter.level_id(chapter_number + 1, chapter))
+				next_caption = "下一道加练"
+			else:
+				next_action = show_ice_chapter.bind(IceChapter.section_for(chapter_number, chapter).x, chapter_number)
+				next_caption = "返回加练"
+		elif not demonstration and pending < chapter_number:
 			next_action = open_level.bind(IceChapter.level_id(pending, chapter))
 			next_caption = "继续学习"
-		elif chapter_number < IceChapter.chapter_level_count(chapter):
+		elif chapter_number < IceChapter.main_level_count(chapter):
 			next_action = open_level.bind(IceChapter.level_id(chapter_number + 1, chapter))
 			next_caption = "下一关"
 		elif chapter + 1 < IceChapter.CHAPTER_COUNT:

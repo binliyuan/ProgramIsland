@@ -83,7 +83,7 @@ func gallery_test(home: Landing) -> void:
 			await click(find("Page%d" % index))
 			var name := gallery.title.text
 			check(gallery.active_slide == index and not name.is_empty(), "定位第 %d 章" % (index + 1))
-			check(str(Catalog.chapter_level_count(index)) in gallery.caption.text, "章节关数")
+			check(str(Catalog.main_level_count(index)) in gallery.caption.text, "章节关数")
 			if language == 0:
 				check(name == Catalog.chapter_title(index) and gallery.subject.text == Catalog.chapter_subtitle(index), "目录同步")
 			elif language == 2:
