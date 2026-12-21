@@ -74,6 +74,17 @@ func verify(number: int) -> void:
 
 	var code_lines: int = level.code_target
 	var steps := program.metric_moves()
+	if number == 14:
+		var lap := Program.new()
+		var route := Rules.features(level, world.start, world.vehicles, 100)
+		lap.run("for i in range(4):\n    move()\n    jump()\n    right()", world.tiles, world.gems,
+			level.animals, Program.INVALID_CELL, route)
+		if route.gaps.size() != 4 or not lap.error.is_empty() or lap.position != world.start:
+			problems.append("方形环线每条边应有一条裂缝，跳过四条后回到起点")
+		if Rules.failure(level, lap).is_empty() or program.steps != lap.steps + ["move()"]:
+			problems.append("绕完一圈后还应前进一格到信标")
+		if not "每条边" in level.task or not "循环外再前进一格" in level.hint:
+			problems.append("题面和提示应说明每条边的裂缝和循环后的最后一步")
 	if number == 19:
 		var entrance: Vector2i = world.start + Vector2i.RIGHT
 		for offset in [Vector2i(2, 0), Vector2i(2, 2), Vector2i(0, 2)]:
