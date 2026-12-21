@@ -10,6 +10,8 @@ const EXIT_DISTANCES := {3: 1, 4: 3, 5: 2}
 const ROUTE_HINTS := {
 	47: {"detail": "先走 1 格再跳", "wrong": "coder.forward(3)\nright()\njump()", "error": "裂缝"},
 	48: {"detail": "先拍照再右转", "wrong": "coder.forward(2)\nright()\nsnap()", "error": "没有可拍照的企鹅"},
+	58: {"detail": "到信标再收集", "wrong": "coder.forward(2)\njump()\ncollect()\nright()\nmove()\ncollect()",
+		"error": "脚下没有晶体"},
 }
 
 var failures := 0
