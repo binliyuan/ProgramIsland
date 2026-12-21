@@ -7,6 +7,7 @@ const Catalog := preload("res://scripts/ice_chapter.gd")
 const Copy := preload("res://scripts/landing_text.gd")
 const UI := preload("res://scripts/sprout_ui.gd")
 const Art := preload("res://scripts/journey_art.gd")
+const RouteGesture := preload("res://scripts/route_gesture.gd")
 
 var ui: UI
 var language := 0
@@ -33,6 +34,8 @@ var open: Button
 var pause: Button
 var pause_icon: UI.Ornament
 var dots: Array[UI.Ornament] = []
+var _swipe: RouteGesture
+var _close: Button
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -56,13 +59,36 @@ func _ready() -> void:
 	pause = ui.button(card, "Autoplay", Rect2(380, 141, 44, 42), toggle_auto, 16, UI.PAPER, Color("#ffffff22"))
 	pause_icon = ui.ornament(pause, "pause", UI.GOLD)
 	build_preview()
+	set_process_input(OS.has_feature("android"))
+	if OS.has_feature("android"):
+		_swipe = RouteGesture.new(self, Vector2(-INF, INF), _cover_at)
+		_swipe.tapped.connect(func(_target: Button): show_preview())
+		_swipe.released.connect(func(step: int):
+			if step != 0:
+				select_slide(active_slide + step))
 	add_child(autoplay)
 	autoplay.wait_time = 6.5
 	autoplay.timeout.connect(func():
-		if not card.get_global_rect().has_point(get_global_mouse_position()):
+		var busy := _swipe.active() if _swipe else card.get_global_rect().has_point(get_global_mouse_position())
+		if not busy:
 			select_slide(active_slide + 1))
 	select_slide(0, false)
 	autoplay.start()
+
+func _cover_at(point: Vector2) -> Button:
+	if card.visible and open.get_global_rect().has_point(get_global_transform_with_canvas() * point):
+		return open
+	return null
+
+func _input(event: InputEvent) -> void:
+	# 只有从封面开始的触摸才切换章节，翻页按钮、关闭按钮和语言菜单仍用原生点击。
+	if _swipe.active():
+		_swipe.handle(event)
+	elif event is InputEventScreenTouch and event.pressed:
+		if card.visible and open.get_global_rect().has_point(event.position):
+			_swipe.handle(event)
+		elif preview.visible and large_cover.get_global_rect().has_point(event.position) and not _close.get_global_rect().has_point(event.position):
+			_swipe.handle(event)
 
 func make_cover(parent: Control, bounds: Rect2) -> TextureRect:
 	var image := TextureRect.new()
@@ -88,10 +114,11 @@ func build_preview() -> void:
 			close_preview())
 	var sheet := ui.card(preview, Rect2(328, 76, 624, 648))
 	large_cover = make_cover(sheet, Rect2(16, 16, 592, 333))
-	var close := ui.button(sheet, "ClosePreview", Rect2(550, 30, 44, 44), close_preview)
-	close.add_theme_stylebox_override("normal", ui.style(Color("#112e4cbd"), 22))
-	close.add_theme_stylebox_override("hover", ui.style(UI.NAVY, 22))
-	ui.ornament(close, "close", UI.PAPER)
+	var close_rect := Rect2(536, 26, 60, 60) if OS.has_feature("android") else Rect2(550, 30, 44, 44)
+	_close = ui.button(sheet, "ClosePreview", close_rect, close_preview)
+	_close.add_theme_stylebox_override("normal", ui.style(Color("#112e4cbd"), 22))
+	_close.add_theme_stylebox_override("hover", ui.style(UI.NAVY, 22))
+	ui.ornament(_close, "close", UI.PAPER)
 	arrow(preview, "Previous", Rect2(244, 370, 60, 60), -1)
 	arrow(preview, "Next", Rect2(976, 370, 60, 60), 1)
 	detail_heading = ui.label(sheet, Rect2(22, 366, 580, 32), 17, UI.TEAL, true)

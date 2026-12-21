@@ -5,6 +5,7 @@ const IceTrailAlignment = preload("res://assets/courses/ice_expedition/trail_ali
 const IceExpeditionScroll = preload("res://scripts/ice_expedition_scroll.gd")
 const Rules = preload("res://scripts/campaign_rules.gd")
 const BoardView := preload("res://scripts/board_view.gd")
+const AndroidLesson := preload("res://scripts/android_lesson.gd")
 const SproutUI := preload("res://scripts/sprout_ui.gd")
 const GridInspector = preload("res://scripts/grid_inspector.gd")
 const CHAPTER_TRAIL = preload("res://scenes/ChapterTrail.tscn")
@@ -135,10 +136,21 @@ var save_warning := false
 var demonstration := false
 var demo_accuracy := 0
 var chapter := 0
+var android := OS.has_feature("android")
+var mobile_editor: AndroidLesson
+var _back_action: Callable
 
 
 func _ready() -> void:
 	get_window().title = Landing.BRAND
+	if android:
+		get_tree().quit_on_go_back = false
+		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
+		get_window().size_changed.connect(_fit_safe_area)
+		_fit_safe_area()
+		code_font_size = 23
+		block_font_size = 21
 	guest_path = save_path
 	# 内部节点不参与 clear_page() 的页面清理，也不改变首页和地图的子节点顺序。
 	add_child(music, false, Node.INTERNAL_MODE_BACK)
@@ -147,6 +159,59 @@ func _ready() -> void:
 	load_progress()
 	show_landing()
 
+func _fit_safe_area() -> void:
+	var bounds := get_viewport_rect()
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	if not safe.has_area():
+		return
+	var usable := bounds.intersection(get_window().get_screen_transform().affine_inverse() * safe)
+	if usable.has_area():
+		offset_left = ceilf(usable.position.x)
+		offset_top = ceilf(usable.position.y)
+		offset_right = floorf(usable.end.x - bounds.end.x)
+		offset_bottom = floorf(usable.end.y - bounds.end.y)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and android and is_node_ready():
+		_android_back()
+
+func _android_back() -> void:
+	# 返回只处理最上层的内容，保留当前课程与未运行的代码。
+	if is_instance_valid(mobile_editor) and mobile_editor.expanded:
+		mobile_editor.collapse()
+		return
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) and DisplayServer.virtual_keyboard_get_height() > 0:
+		DisplayServer.virtual_keyboard_hide()
+		get_viewport().gui_release_focus()
+		return
+	for window in get_viewport().get_embedded_subwindows():
+		if window.visible and window is Popup:
+			window.hide()
+			return
+	for i in range(get_child_count() - 1, -1, -1):
+		var child := get_child(i)
+		if child is AcceptDialog and child.visible:
+			child.hide()
+			child.canceled.emit()
+			return
+		if child is AILab:
+			child.queue_free()
+			return
+		if child is RunResult:
+			child.edit_requested.emit()
+			return
+		if child is Landing and child.gallery.preview.visible:
+			child.gallery.close_preview()
+			return
+	if is_instance_valid(editor):
+		if inspector.visible:
+			inspector.hide()
+			return
+		if board_view.collapse():
+			return
+	if _back_action.is_valid():
+		_back_action.call()
+
 func _music_button(parent: Control = null, at := Vector2.ZERO) -> MusicButton:
 	var toggle := MusicButton.new()
 	toggle.button_pressed = music.enabled
@@ -154,7 +219,17 @@ func _music_button(parent: Control = null, at := Vector2.ZERO) -> MusicButton:
 	if parent:
 		parent.add_child(toggle)
 		toggle.position = at
+		if android and not parent is Container:
+			toggle.size = Vector2(58, 58)
+			toggle.position -= Vector2(6, 6)
 	return toggle
+
+func _map_launcher(hud: Control, at: Vector2) -> void:
+	companion.add_launcher(hud, at)
+	if android:
+		companion.launcher.size.y = 60
+		companion.launcher.position.y -= 7
+		companion.launcher.add_theme_font_size_override("font_size", 19)
 
 func load_progress() -> void:
 	completed = {}
@@ -197,12 +272,11 @@ func enter_island(destination: int) -> void:
 		open_chapter(destination)
 
 func show_landing() -> void:
+	clear_page()
+	_back_action = get_tree().quit
 	music.select_track(music.route)
 	demonstration = false
 	profiles.setup(guest_path)
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
 	var landing := Landing.new()
 	companion = SpiritGuide.new(guide_settings)
 	landing.companion = companion
@@ -265,6 +339,8 @@ func expand(control: Control) -> void:
 
 func clear_page() -> void:
 	revision += 1
+	_back_action = show_map
+	mobile_editor = null
 	board = null
 	editor = null
 	for child in get_children():
@@ -281,7 +357,7 @@ func base(section: String) -> HBoxContainer:
 	add_child(margins)
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margins.add_theme_constant_override("margin_" + side, 24)
+		margins.add_theme_constant_override("margin_" + side, 14 if android else 24)
 	root_box = column(margins, 16)
 	var top := row(root_box)
 	var brand := label(top, Landing.BRAND + "  /  " + section, 21)
@@ -349,6 +425,7 @@ func show_map() -> void:
 	if is_instance_valid(editor):
 		remember()
 	clear_page()
+	_back_action = toggle_demonstration if demonstration else show_landing
 	var route := ROUTE_SCENE.instantiate() as SkyRoute
 	var completed_counts: Array[int] = []
 	for i in IceChapter.CHAPTER_COUNT:
@@ -370,7 +447,7 @@ func show_map() -> void:
 	progress_label = route.progress
 	_music_button(route.hud, Vector2(838, 29))
 	companion = SpiritGuide.new(guide_settings)
-	companion.add_launcher(route.hud, Vector2(821, 720))
+	_map_launcher(route.hud, Vector2(821, 720))
 	route.hud.add_child(companion)
 	route.gesture.overlay = companion
 	companion.configure(["demo_map" if demonstration else "route"], [route.start])
@@ -443,7 +520,7 @@ func show_ice_chapter(section_index := -1, return_to := 0) -> void:
 	_music_button(trail.hud, Vector2(876, 28))
 	companion = SpiritGuide.new(guide_settings)
 	var guide_x := 319 if demonstration or trail.hud.has_node("Panorama") else 192
-	companion.add_launcher(trail.hud, Vector2(guide_x, 28))
+	_map_launcher(trail.hud, Vector2(guide_x, 28))
 	trail.hud.add_child(companion)
 	companion.position = Vector2(809, 550)
 	companion.scale = Vector2.ONE * 0.75
@@ -453,6 +530,7 @@ func show_ice_chapter(section_index := -1, return_to := 0) -> void:
 func show_panorama() -> void:
 	music.select_track(music.route)
 	var top := base(IceChapter.chapter_title(0))
+	_back_action = show_ice_chapter
 	get_child(0).color = Color("#152743")
 	for child in top.get_children():
 		child.hide()
@@ -774,6 +852,9 @@ func _training_bar(content: HBoxContainer, padding: int) -> void:
 	frame.set_corner_radius_all(18)
 
 func _lesson_button(b: Button, active := false) -> Button:
+	if android:
+		b.custom_minimum_size.y = 54
+		b.add_theme_font_size_override("font_size", 20)
 	var fill := BoardView.GOLD if active else Color("#1b5169")
 	var ink := INK if active else BoardView.PAPER
 	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
@@ -833,6 +914,7 @@ func open_level(index: int) -> void:
 	_lesson_button(button(top, "知识库", open_guide))
 	if chapter_number > 0:
 		var section := IceChapter.section_for(chapter_number, chapter)
+		_back_action = show_ice_chapter.bind(section.x, chapter_number)
 		_lesson_button(button(top, "关卡 %d/%d" % [chapter_number - section.y + 1,
 			IceChapter.chapter_counts(chapter)[section.x]],
 			show_ice_levels.bind(section.x, section.y)))
@@ -849,7 +931,7 @@ func open_level(index: int) -> void:
 	elif level.get("reward", false):
 		subtitle += " · 奖励关"
 	var display_number := IceChapter.display_number(chapter_number, chapter) if chapter_number > 0 else index
-	label(briefing, "%s  /  %02d  %s   ·   %s" % [subtitle, display_number, level.name, level.skill], 23, Color.WHITE)
+	label(briefing, "%s  /  %02d  %s   ·   %s" % [subtitle, display_number, level.name, level.skill], 26 if android else 23, Color.WHITE)
 	var task_text := String(level.task)
 	if level.get("auto_collect", false) and not "自动" in task_text:
 		task_text += "  经过晶体会自动拾取。"
@@ -857,7 +939,7 @@ func open_level(index: int) -> void:
 		task_text = "演示模式  ·  " + task_text
 	elif course == 0 and not level.get("block_starter", []).is_empty():
 		task_text += "  选择本关积木补全空位。"
-	var task := label(briefing, task_text, 16, Color("#d0f2f3"))
+	var task := label(briefing, task_text, 20 if android else 16, Color("#d0f2f3"))
 	task.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if level.has("model_name"):
 		training_button = map_button(header, model_caption(), open_lab, Color("#276ea1"))
@@ -884,7 +966,7 @@ func open_level(index: int) -> void:
 	step_button = _lesson_button(button(board_header, "单步", func(): queued_steps += 1))
 	pause_button.hide()
 	step_button.hide()
-	run_metrics = label(board_header, "", 14, BoardView.GOLD)
+	run_metrics = label(board_header, "", 17 if android else 14, BoardView.GOLD)
 	var guide_slot := Control.new()
 	left.add_child(guide_slot)
 	var preview := PanelContainer.new()
@@ -906,13 +988,13 @@ func open_level(index: int) -> void:
 	reset_board()
 	update_metrics(0, 0, 0, task_count())
 	var welcome := "左键拖动环视，滚轮缩放，放大后右键平移。"
-	if DisplayServer.is_touchscreen_available():
+	if android or DisplayServer.is_touchscreen_available():
 		welcome = "单指拖动环视，双指缩放，放大后可用双指平移。"
 	if level.has("model_name"):
 		welcome = "先在 AI 实验室训练，准确率达到 60% 后在终点调用模型。"
 	if demonstration:
 		welcome = "已载入参考程序，运行时可暂停或单步查看。"
-	status = label(left, welcome, 15, Color("#c2f3df"))
+	status = label(left, welcome, 18 if android else 15, Color("#c2f3df"))
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var board_actions := row(left)
 	_lesson_button(button(board_actions, "重置", reset_run))
@@ -1047,6 +1129,7 @@ func open_level(index: int) -> void:
 	var canvas := column(block_area, 0)
 	expand(canvas)
 	block_list = BlockWorkspace.new()
+	block_list.android = android
 	block_list.item_activated.connect(edit_block_steps)
 	block_list.movement_selected.connect(change_movement)
 	block_list.block_reordered.connect(reorder_blocks)
@@ -1057,9 +1140,9 @@ func open_level(index: int) -> void:
 	canvas.add_child(block_list)
 	var workspace_tools := row(canvas)
 	workspace_tools.alignment = BoxContainer.ALIGNMENT_END
-	undo_button = button(workspace_tools, ("撤销" if OS.has_feature("web") else "↶"), restore_blocks.bind(-1))
+	undo_button = button(workspace_tools, ("撤销" if OS.has_feature("web") or android else "↶"), restore_blocks.bind(-1))
 	undo_button.tooltip_text = "撤销"
-	redo_button = button(workspace_tools, ("重做" if OS.has_feature("web") else "↷"), restore_blocks.bind(1))
+	redo_button = button(workspace_tools, ("重做" if OS.has_feature("web") or android else "↷"), restore_blocks.bind(1))
 	redo_button.tooltip_text = "重做"
 	button(workspace_tools, "⊕", zoom_blocks.bind(2)).tooltip_text = "放大"
 	button(workspace_tools, "⊖", zoom_blocks.bind(-2)).tooltip_text = "缩小"
@@ -1087,11 +1170,11 @@ func open_level(index: int) -> void:
 	editor.add_theme_font_size_override("font_size", code_font_size)
 	var code_tools := row(python)
 	code_tools.alignment = BoxContainer.ALIGNMENT_END
-	button(code_tools, ("撤销" if OS.has_feature("web") else "↶"), func():
+	button(code_tools, ("撤销" if OS.has_feature("web") or android else "↶"), func():
 		if editor.editable:
 			editor.undo()
 	).tooltip_text = "撤销"
-	button(code_tools, ("重做" if OS.has_feature("web") else "↷"), func():
+	button(code_tools, ("重做" if OS.has_feature("web") or android else "↷"), func():
 		if editor.editable:
 			editor.redo()
 	).tooltip_text = "重做"
@@ -1106,8 +1189,10 @@ func open_level(index: int) -> void:
 				focus_exercise()
 		).tooltip_text = "恢复初始代码，可撤销"
 	button(code_tools, "复制", func(): DisplayServer.clipboard_set(editor.text)).tooltip_text = "复制代码"
+	var palette_panel: Control
 	if course != 0:
 		forward = build_palette(python)
+		palette_panel = python.get_child(-1)
 	if course == 1:
 		var block_draft: Dictionary = drafts.get(Vector2i(0, level_index), {})
 		var toolbar_import := button(code_tools, "导入积木", func():
@@ -1148,10 +1233,39 @@ func open_level(index: int) -> void:
 	editor.text_changed.connect(refresh_editor_metrics)
 	refresh_editor_metrics()
 	run_button = _lesson_button(button(board_actions, "▶  运行程序", run_program), true)
-	run_button.custom_minimum_size = Vector2(138, 42)
+	run_button.custom_minimum_size = Vector2(168, 60) if android else Vector2(138, 42)
 	run_button.add_theme_font_override("font", SproutUI.new().bold)
 	add_child(companion)
 	companion.fit_in_lesson(guide_slot)
+	if android:
+		for spin in [block_indent, repeat_count]:
+			spin.get_line_edit().virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+			spin.custom_minimum_size.y = 50
+		companion.launcher.custom_minimum_size = Vector2(116, 52)
+		progress_label.add_theme_font_size_override("font_size", 19)
+		run_metrics.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		run_metrics.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		run_metrics.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		room.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		log_scroll.custom_minimum_size.y = 44
+		terminal.add_theme_font_size_override("font_size", 17)
+		expand_log.custom_minimum_size.y = 39
+		expand_log.add_theme_font_size_override("font_size", 17)
+		if course != 0:
+			AndroidLesson.fit_toolbar(code_tools)
+			mobile_editor = AndroidLesson.new()
+			root_box.add_child(mobile_editor)
+			mobile_editor.editing_finished.connect(guide_first_edit)
+			mobile_editor.setup(root_box, editor, code_tools, [top.get_parent(), header.get_parent(),
+				left_panel, code_tools, palette_panel, output.get_parent()], companion, course == 2)
+		else:
+			AndroidLesson.fit_toolbar(workspace_tools)
+			for pane: VBoxContainer in panes:
+				for tile in pane.get_children():
+					if tile is Button:
+						tile.custom_minimum_size.y = 54
+			for tab in rail.get_children():
+				tab.custom_minimum_size.y = 54
 	board_view.expanded_changed.connect(func(expanded: bool):
 		companion.launcher.disabled = expanded or run_button.disabled
 		companion.visible = not expanded and guide_settings.active and not run_button.disabled)
@@ -1269,8 +1383,8 @@ func build_palette(parent: VBoxContainer) -> Button:
 				style(Color("#3b69ac") if i == slot else Color("#19233d"), 7, 6))
 	for section: String in pages:
 		var tab := map_button(header, section, select_page.bind(page_buttons.size()), Color("#35446b"))
-		tab.add_theme_font_size_override("font_size", 14)
-		tab.custom_minimum_size.y = 29
+		tab.add_theme_font_size_override("font_size", 18 if android else 14)
+		tab.custom_minimum_size.y = 46 if android else 29
 		tab.tooltip_text = "%s · %d 条指令" % [section, pages[section].size()]
 		page_buttons.append(tab)
 		var grid := GridContainer.new()
@@ -1284,7 +1398,9 @@ func build_palette(parent: VBoxContainer) -> Button:
 			var card := button(grid, caption, insert_snippet.bind(snippet))
 			if caption == "前进":
 				forward = card
-			card.add_theme_font_size_override("font_size", 15)
+			card.add_theme_font_size_override("font_size", 20 if android else 15)
+			if android:
+				card.custom_minimum_size.y = 54
 			card.add_theme_stylebox_override("normal", style(Color("#344a76"), 8, 6))
 			card.add_theme_stylebox_override("hover", style(Color("#41649d"), 8, 6))
 			for state in ["font_color", "font_hover_color", "font_pressed_color"]:
@@ -1300,14 +1416,15 @@ func build_palette(parent: VBoxContainer) -> Button:
 			editor.grab_focus()
 			focus_exercise()
 		)
-		locate.add_theme_font_size_override("font_size", 13)
-		locate.custom_minimum_size.y = 28
+		locate.add_theme_font_size_override("font_size", 17 if android else 13)
+		locate.custom_minimum_size.y = 46 if android else 28
 	return forward
 
 func insert_snippet(source: String) -> void:
 	if not editor.editable:
 		return
-	editor.grab_focus()
+	if not android:
+		editor.grab_focus()
 	if editor.has_selection() and editor.get_selected_text() == "___":
 		var line := editor.get_line(editor.get_caret_line()).strip_edges()
 		if course == 2 and line != "___":
@@ -1330,7 +1447,7 @@ func insert_snippet(source: String) -> void:
 	editor.insert_text_at_caret(source)
 
 func zoom_code(offset: int) -> void:
-	code_font_size = 16 if offset == 0 else clampi(code_font_size + offset, 12, 28)
+	code_font_size = (23 if android else 16) if offset == 0 else clampi(code_font_size + offset, 12, 32 if android else 28)
 	editor.add_theme_font_size_override("font_size", code_font_size)
 
 func insert_code(source: String) -> void:
@@ -1440,7 +1557,7 @@ func clear_blocks() -> void:
 		record_blocks()
 
 func zoom_blocks(offset: int) -> void:
-	block_font_size = 16 if offset == 0 else clampi(block_font_size + offset, 12, 28)
+	block_font_size = (21 if android else 16) if offset == 0 else clampi(block_font_size + offset, 12, 28)
 	block_list.set_zoom(float(block_font_size) / 16.0)
 
 func add_block(command: String, at_index := -1) -> void:
@@ -1496,7 +1613,16 @@ func edit_block_steps(index: int) -> void:
 	number.min_value = 1
 	number.max_value = 99
 	number.value = 1 if source == "move()" else int(source.get_slice("(", 1).get_slice(")", 0))
-	dialog.add_child(number)
+	if android:
+		var controls := row(dialog)
+		_lesson_button(button(controls, "− 1", func(): number.value -= 1))
+		controls.add_child(number)
+		expand(number)
+		number.get_line_edit().virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+		number.get_line_edit().add_theme_font_size_override("font_size", 24)
+		_lesson_button(button(controls, "+ 1", func(): number.value += 1))
+	else:
+		dialog.add_child(number)
 	dialog.confirmed.connect(func():
 		number.apply()
 		var indentation := blocks[index].length() - source.length()
@@ -1509,7 +1635,12 @@ func edit_block_steps(index: int) -> void:
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	add_child(dialog)
-	dialog.popup_centered(Vector2i(240, 110))
+	dialog.popup_centered(Vector2i(390, 155) if android else Vector2i(240, 110))
+	if android:
+		dialog.position.y = roundi(get_viewport_rect().size.y * 0.14)
+		for action in [dialog.get_cancel_button(), dialog.get_ok_button()]:
+			action.custom_minimum_size = Vector2(116, 54)
+			action.add_theme_font_size_override("font_size", 20)
 
 func move_block(amount: int) -> void:
 	var selection := block_list.get_selected_items()
@@ -1825,7 +1956,7 @@ func show_result(success: bool, detail: String, collected: int, total: int, code
 			companion.sync_visibility()
 		if course == 0:
 			block_list.grab_focus()
-		else:
+		elif not android:
 			editor.grab_focus()
 	)
 	if success:

@@ -177,6 +177,8 @@ def main():
         stage_project(stage, paths)
         run_godot(stage, "--import")
         run_godot(stage, "-s", "tools/verify_campaign.gd")
+        if "android" in platforms:
+            run_godot(stage, "--fixed-fps", "60", "-s", "tools/smoke_android_layout.gd", label="android-ui")
         def replay(course):
             run_godot(stage, "--fixed-fps", "60", "-s", "tools/smoke_campaign.gd",
                       "--", "--mode", course, *(["--all"] if args.full else []), label=course)

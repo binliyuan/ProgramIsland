@@ -58,6 +58,8 @@ var _aspect: Window.ContentScaleAspect
 var _sky_origin := Vector2.ZERO
 var _hovered := -1
 var _hover_time := 0.0
+var _touch := OS.has_feature("android")
+var _details: Panel
 
 func _ready() -> void:
 	_aspect = get_window().content_scale_aspect
@@ -67,6 +69,8 @@ func _ready() -> void:
 	gesture.drag_started.connect(_begin_drag)
 	gesture.dragged.connect(_drag)
 	gesture.released.connect(shift)
+	if _touch:
+		$Stage/View/Viewport.msaa_3d = Viewport.MSAA_2X
 	resized.connect(_layout)
 	_layout()
 
@@ -83,6 +87,11 @@ func _layout() -> void:
 	var area := (size / ratio).round()
 	_page_width = area.x
 	var corner := ((Vector2(1280, 800) - area) * 0.5).round()
+	if _touch:
+		# 翻页步长取自安全区，只有远景及三维画面延伸到屏幕边缘。
+		var bleed := ((get_viewport_rect().size - size).max(Vector2.ZERO) / ratio).ceil()
+		area += 2 * bleed
+		corner -= bleed
 	_sky_origin = corner - Vector2(24, 15)
 	sky.position = _sky_origin
 	sky.size = area + Vector2(48, 30)
@@ -90,6 +99,21 @@ func _layout() -> void:
 	$Stage/View.size = area
 	$Stage/View.position = corner
 	world.set_view(area, corner)
+	if _touch and _details:
+		_fit_touch_controls()
+
+func _fit_touch_controls() -> void:
+	# 超宽屏增加小节间距和任务说明宽度，不改变五个岛的投影坐标。
+	var extra := clampf((_page_width - 1280) * 0.5, 0, 192)
+	var width := sections[0].size.x
+	var stride := width + 10 + minf(40, 2 * extra / sections.size())
+	for i in sections.size():
+		sections[i].position.x = 640 - width * 0.5 + (i - (sections.size() - 1) * 0.5) * stride
+	_details.position.x = 40 - extra
+	_details.size.x = 1200 + 2 * extra
+	for label: Label in [heading, task, metrics]:
+		label.size.x = 640 + 2 * extra
+	action.position.x = 948 + 2 * extra
 
 func setup(index: int, start_section: int, next: int, completed: Array, energy: Dictionary,
 		demonstration: bool, lesson: Callable, return_to := 0) -> void:
@@ -127,6 +151,8 @@ func setup(index: int, start_section: int, next: int, completed: Array, energy: 
 	_header(wins, score, total, night)
 	_tabs(counts)
 	_footer()
+	if _touch:
+		_fit_touch_controls()
 	_select_page(page, initial)
 	var pollen := ui.ornament(stage, "pollen")
 	stage.move_child(pollen, hud.get_index())
@@ -162,12 +188,15 @@ func _paint(button: Button, fill: Color, ink: Color) -> void:
 		button.add_theme_color_override(state, ink)
 
 func _header(wins: int, score: int, total: int, night: bool) -> void:
-	var back := _pill(hud, "BackToMap", Rect2(30, 26, 150, 49), "    浮岛航线", back_requested.emit)
-	ui.place(back, UI.Ornament.new("left", GOLD), Rect2(10, 9, 31, 31))
+	var pad := 7 if _touch else 0
+	var px := 20 if _touch else 17
+	var back := _pill(hud, "BackToMap", Rect2(30, 26 - pad, 150, 49 + 2 * pad), "    浮岛航线", back_requested.emit, px)
+	ui.place(back, UI.Ornament.new("left", GOLD), Rect2(10, 9 + pad, 31, 31))
+	var shortcut := Rect2(192, 26 - pad, 115, 49 + 2 * pad)
 	if demo:
-		_pill(hud, "ExitDemo", Rect2(192, 26, 115, 49), "退出演示", exit_demo_requested.emit)
+		_pill(hud, "ExitDemo", shortcut, "退出演示", exit_demo_requested.emit, px)
 	elif chapter == 0:
-		_pill(hud, "Panorama", Rect2(192, 26, 115, 49), "全景地图", panorama_requested.emit)
+		_pill(hud, "Panorama", shortcut, "全景地图", panorama_requested.emit, px)
 	var picker := OptionButton.new()
 	picker.name = "ChapterPicker"
 	for i in Catalog.CHAPTER_COUNT:
@@ -185,20 +214,29 @@ func _header(wins: int, score: int, total: int, night: bool) -> void:
 		picker.add_theme_color_override(key, PAPER)
 	for state in ["normal","pressed","hover","focus"]:
 		picker.add_theme_stylebox_override(state, ui.style(Color.TRANSPARENT if state == "normal" else Color("#12365354"), 26))
-	picker.get_popup().add_theme_font_override("font", ui.regular)
-	picker.get_popup().add_theme_font_size_override("font_size", 18)
-	picker.get_popup().add_theme_constant_override("v_separation", 9)
+	var popup := picker.get_popup()
+	popup.add_theme_font_override("font", ui.regular)
+	popup.add_theme_font_size_override("font_size", 23 if _touch else 18)
+	popup.add_theme_constant_override("v_separation", 15 if _touch else 9)
+	if _touch:
+		var panel := ui.style(Color("#0d334dfa"), 16, EDGE)
+		panel.set_content_margin_all(8)
+		popup.add_theme_stylebox_override("panel", panel)
+		popup.add_theme_stylebox_override("hover", ui.style(Color("#10675e"), 12))
+		popup.add_theme_color_override("font_color", PAPER)
+		popup.add_theme_color_override("font_hover_color", GOLD)
 	ui.place(hud, picker, Rect2(481, 16, 318, 58))
-	var caption := ui.label(hud, Rect2(460, 71, 360, 23), 16, PAPER, true)
+	var caption := ui.label(hud, Rect2(460, 71, 360, 23), 18 if _touch else 16, PAPER, true)
 	caption.text = Catalog.chapter_subtitle(chapter)
 	caption.add_theme_color_override("font_outline_color", Color("#174777d1"))
 	caption.add_theme_constant_override("outline_size", 4)
 	ui.place(hud, Icon.new("wings", GOLD), Rect2(465, 71, 350, 23))
-	var tally := _panel(hud, Rect2(936, 26, 314, 49))
+	var tally := _panel(hud, Rect2(936, 26, 314 + pad, 49))
 	ui.place(tally, Icon.new("flag", MINT), Rect2(16, 13, 23, 23))
-	ui.label(tally, Rect2(42, 0, 100, 49), 16, PAPER, true).text = "本章 %d/%d" % [wins, total]
+	var count_px := 17 if _touch else 16
+	ui.label(tally, Rect2(42, 0, 100 + pad, 49), count_px, PAPER, true).text = "本章 %d/%d" % [wins, total]
 	ui.place(tally, Icon.new("star", GOLD), Rect2(151, 13, 23, 23))
-	ui.label(tally, Rect2(175, 0, 128, 49), 16, GOLD, true).text = "能量 %s/%d" % [Rules.units(score), total * (7 if night else 3)]
+	ui.label(tally, Rect2(175, 0, 128 + pad, 49), count_px, GOLD, true).text = "能量 %s/%d" % [Rules.units(score), total * (7 if night else 3)]
 
 func _tabs(counts: Array) -> void:
 	var titles := Catalog.chapter_sections(chapter)
@@ -211,20 +249,27 @@ func _tabs(counts: Array) -> void:
 			wins += int(done.has(n))
 		first += counts[i]
 		var text := "%s    %d/%d" % [titles[i], wins, counts[i]]
-		var tab := _pill(hud, "Section%d" % i, Rect2(begin + i * (width + 10), 107, width, 45),
-				text, _jump.bind(section_pages[i]), 16)
+		var bounds := Rect2(begin + i * (width + 10), 107, width, 45)
+		var px := 16
+		if _touch:
+			bounds = bounds.grow_individual(0, 7, 0, 2)
+			px = 17 if titles[i].length() > 7 else 19
+		var tab := _pill(hud, "Section%d" % i, bounds, text, _jump.bind(section_pages[i]), px)
 		sections.append(tab)
 
 func _footer() -> void:
-	var strip := _panel(hud, Rect2(509, 577, 262, 49))
-	previous = _pill(strip, "PreviousLevels", Rect2(4,4,41,41), "", shift.bind(-1))
-	following = _pill(strip, "NextLevels", Rect2(217,4,41,41), "", shift.bind(1))
+	var pad := 8 if _touch else 0
+	var diameter := 41 + 2 * pad
+	var strip := _panel(hud, Rect2(509 - 2 * pad, 574 if _touch else 577, 262 + 4 * pad, diameter + 8), DEEP, 23 + pad)
+	previous = _pill(strip, "PreviousLevels", Rect2(4, 4, diameter, diameter), "", shift.bind(-1))
+	following = _pill(strip, "NextLevels", Rect2(strip.size.x - diameter - 4, 4, diameter, diameter), "", shift.bind(1))
 	previous.accessibility_name = "上一段路线"
 	following.accessibility_name = "下一段路线"
 	ui.ornament(previous, "left", GOLD)
 	ui.ornament(following, "right", GOLD)
-	hud_range = ui.label(strip, Rect2(46,0,170,49), 17, PAPER, true)
-	var bar := _panel(hud, Rect2(40, 644, 1200, 133), Color("#0a3047ee"), 27)
+	hud_range = ui.label(strip, Rect2(5 + diameter, 0, 170, strip.size.y), 19 if _touch else 17, PAPER, true)
+	var bar := _panel(hud, Rect2(40, 644, 1200, 133 + pad), Color("#0a3047ee"), 27)
+	_details = bar
 	preview = Preview.new()
 	preview.name = "LevelPreview"
 	ui.place(bar, preview, Rect2(12, 4, 230, 100))
@@ -234,14 +279,15 @@ func _footer() -> void:
 		var key := ui.label(bar, Rect2(48 + 71*i, 99, 36, 25), 14, tint, true)
 		key.text = ["起点", "终点", "晶体"][i]
 	ui.place(bar, Icon.new("divider", GOLD), Rect2(249, 20, 8, 94))
-	heading = ui.label(bar, Rect2(280, 10, 640, 36), 22, GOLD, true, HORIZONTAL_ALIGNMENT_LEFT)
+	heading = ui.label(bar, Rect2(280, 10, 640, 36), 24 if _touch else 22, GOLD, true, HORIZONTAL_ALIGNMENT_LEFT)
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	task = ui.label(bar, Rect2(280, 46, 640, 50), 17, PAPER, false, HORIZONTAL_ALIGNMENT_LEFT)
+	task = ui.label(bar, Rect2(280, 46, 640, 50 + pad), 19 if _touch else 17, PAPER, false, HORIZONTAL_ALIGNMENT_LEFT)
 	task.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	task.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	task.max_lines_visible = 2
-	metrics = ui.label(bar, Rect2(280, 96, 640, 26), 15, MINT, true, HORIZONTAL_ALIGNMENT_LEFT)
-	action = _pill(bar, "Continue", Rect2(948,36,226,62), "", _start, 21, GOLD, UI.INK)
+	metrics = ui.label(bar, Rect2(280, 96 + pad, 640, 26), 17 if _touch else 15, MINT, true, HORIZONTAL_ALIGNMENT_LEFT)
+	action = _pill(bar, "Continue", Rect2(948, 36 - pad * 0.5, 226, 62 + 2 * pad),
+			"", _start, 23 if _touch else 21, GOLD, UI.INK)
 	ui.ornament(action, "flourish", Color("#a46122"))
 
 func _id(number: int) -> int:
@@ -333,10 +379,11 @@ func _marker(n: int) -> void:
 		ui.label(badge, Rect2(25, 0, 51, 27), 14, UI.INK, true).text = "奖励关"
 	var tag := _panel(b, Rect2(5, 218, 197, 48))
 	tag.name = "Tag"
-	var no := ui.label(tag, Rect2(7, 6, 36, 36), 16, UI.INK, true)
+	var no := ui.label(tag, Rect2(7, 6, 36, 36), 18 if _touch else 16, UI.INK, true)
 	no.name = "Number"
 	no.text = "%02d" % Catalog.display_number(n, chapter)
-	var title := ui.label(tag, Rect2(45, 1, 123, 46), 16 if name_text.length() > 6 else 18, PAPER, true)
+	var title_size := 16 if name_text.length() > 6 else (20 if _touch else 18)
+	var title := ui.label(tag, Rect2(45, 1, 123, 46), title_size, PAPER, true)
 	title.name = "Title"
 	title.text = name_text
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

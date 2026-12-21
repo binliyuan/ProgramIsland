@@ -46,10 +46,23 @@ var _drag_from := 0.0
 var _slide: Tween
 var previous_aspect: Window.ContentScaleAspect
 var sky_corner := Vector2.ZERO
+var _touch := OS.has_feature("android")
+var _left: Control
+var _right: Control
+
+func _side() -> Control:
+	if not _touch:
+		return hud
+	var group := Control.new()
+	group.mouse_filter = MOUSE_FILTER_IGNORE
+	hud.add_child(group)
+	return group
 
 func _ready() -> void:
 	previous_aspect = get_window().content_scale_aspect
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	_left = _side()
+	_right = _side()
 	resized.connect(_layout)
 	gesture = RouteGesture.new(stage, Vector2(115, 700), _button_at)
 	gesture.tapped.connect(func(target: Button): target.pressed.emit())
@@ -57,7 +70,7 @@ func _ready() -> void:
 	gesture.dragged.connect(_drag)
 	gesture.released.connect(shift)
 	_layout()
-	if OS.has_feature("web"):
+	if _touch or OS.has_feature("web"):
 		$Stage/View/Viewport.msaa_3d = Viewport.MSAA_2X
 
 func _exit_tree() -> void:
@@ -73,6 +86,15 @@ func _layout() -> void:
 	# 扩展远景和 3D 视野，角色与入口仍以中心的 1280×800 区域为参考。
 	var area := (size / ratio).round()
 	var corner := ((Vector2(1280, 800) - area) * 0.5).round()
+	if _touch:
+		# 只把两侧菜单往外移，浮岛、角色点击区域和滑动手势共用舞台坐标。
+		var extra := clampf(-corner.x, 0, 192)
+		_left.position.x = -extra
+		_right.position.x = extra
+		# 将草地和云海对称延伸到安全区外，保持相机中心不变。
+		var bleed := ((get_viewport_rect().size - size).max(Vector2.ZERO) / ratio).ceil()
+		area += 2 * bleed
+		corner -= bleed
 	sky_corner = corner - Vector2(24, 15)
 	sky.position = sky_corner
 	sky.size = area + Vector2(48, 30)
@@ -103,8 +125,12 @@ func _pill(parent: Control, rect: Rect2, fill := DEEP, radius := 23) -> Panel:
 	ui.place(parent, panel, rect)
 	return panel
 
-func _action(id: String, caption: String, rect: Rect2, act: Callable, fill := DEEP, pixels := 16) -> Button:
-	var item := ui.button(hud, id, rect, act, pixels, CREAM)
+func _action(parent: Control, id: String, caption: String, rect: Rect2, act: Callable, fill := DEEP, pixels := 16) -> Button:
+	if _touch:
+		var inset := 4 if id == "Resume" else 8
+		rect = rect.grow_individual(0, inset, 0, inset)
+		pixels += 3
+	var item := ui.button(parent, id, rect, act, pixels, CREAM)
 	item.text = caption
 	var radius := int(rect.size.y * 0.5)
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
@@ -128,36 +154,37 @@ func _build_header(modes: Array, current: int, status: String, nickname: String)
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.place(hud, logo, Rect2(32, 18, 192, 65))
-	var mode_bar := _pill(hud, Rect2(465, 26, 350, 54), DEEP, 27)
+	ui.place(_left, logo, Rect2(32, 18, 192, 65))
+	var pad := 8 if _touch else 0
+	var mode_bar := _pill(hud, Rect2(465, 26 - pad, 350, 54 + 2 * pad), DEEP, 27 + pad)
 	for i in modes.size():
-		var button := ui.button(mode_bar, "Course%d" % i, Rect2(6 + i * 114, 6, 110, 42),
-			course_requested.emit.bind(i), 17, UI.INK if current == i else Color.WHITE)
+		var button := ui.button(mode_bar, "Course%d" % i, Rect2(6 + i * 114, 6, 110, 42 + 2 * pad),
+			course_requested.emit.bind(i), 20 if _touch else 17, UI.INK if current == i else Color.WHITE)
 		button.text = modes[i]
-		button.add_theme_stylebox_override("normal", ui.style(CREAM if current == i else Color.TRANSPARENT, 21))
-		button.add_theme_stylebox_override("hover", ui.style(GOLD if current == i else AQUA, 21))
-	_action("Knowledge", "知识库", Rect2(906, 29, 90, 46), guide_requested.emit)
-	_action("Achievements", "我的成就", Rect2(1006, 29, 104, 46), achievements_requested.emit)
-	var back := _action("ReturnHome", "返回首页" if nickname.is_empty() else "退出登录",
+		button.add_theme_stylebox_override("normal", ui.style(CREAM if current == i else Color.TRANSPARENT, 21 + pad))
+		button.add_theme_stylebox_override("hover", ui.style(GOLD if current == i else AQUA, 21 + pad))
+	_action(_right, "Knowledge", "知识库", Rect2(906, 29, 90, 46), guide_requested.emit)
+	_action(_right, "Achievements", "我的成就", Rect2(1006, 29, 104, 46), achievements_requested.emit)
+	var back := _action(_right, "ReturnHome", "返回首页" if nickname.is_empty() else "退出登录",
 		Rect2(1120, 29, 128, 46), home_requested.emit)
 	back.tooltip_text = nickname
-	var heading := ui.label(hud, Rect2(35, 95, 398, 60), 39, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var heading := ui.label(_left, Rect2(35, 95, 398, 60), 39, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
 	heading.text = "AI 星光航线" if night else "浮岛航线"
 	heading.add_theme_color_override("font_shadow_color", Color("#163b6aca"))
 	heading.add_theme_constant_override("shadow_offset_y", 3)
 	heading.add_theme_color_override("font_outline_color", Color("#154d7b98"))
 	heading.add_theme_constant_override("outline_size", 4)
-	var caption := ui.label(hud, Rect2(37, 156, 405, 32), 17, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var caption := ui.label(_left, Rect2(37, 156, 405, 32), 20 if _touch else 17, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
 	caption.text = "选择一座浮岛，查看完整解法" if demo else "点击浮岛，和小芽一起出发"
 	if not night:
 		caption.text = "左右滑动浏览，点击浮岛查看解法" if demo else "左右滑动浏览，点击浮岛出发"
 	caption.add_theme_color_override("font_outline_color", Color("#185074bf"))
 	caption.add_theme_constant_override("outline_size", 5)
-	var tally := _pill(hud, Rect2(932, 90, 316, 42), Color("#123953cc"))
-	progress = ui.label(tally, Rect2(0, 0, 316, 42), 16, GOLD, true)
+	var tally := _pill(_right, Rect2(932, 90, 316, 42), Color("#123953cc"))
+	progress = ui.label(tally, Rect2(0, 0, 316, 42), 18 if _touch else 16, GOLD, true)
 	progress.text = status
 	if not nickname.is_empty():
-		var player := ui.label(hud, Rect2(236, 34, 205, 42), 17, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+		var player := ui.label(_left, Rect2(236, 34, 205, 42), 19 if _touch else 17, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
 		player.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		player.text = nickname
 		player.add_theme_color_override("font_outline_color", Color("#153c71ab"))
@@ -167,21 +194,22 @@ func _build_controls(returning: bool) -> void:
 	greet = ui.button(hud, "Greet", Rect2(106, 220, 255, 443), world.greet, 14, CREAM, Color.TRANSPARENT)
 	greet.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
 	greet.tooltip_text = "和小芽打招呼"
-	_action("CourseToggle", "浮岛航线" if night else "AI 星光航线",
+	_action(_left, "CourseToggle", "浮岛航线" if night else "AI 星光航线",
 		Rect2(32, 719, 134, 49), toggle_requested.emit, AQUA, 17)
-	_action("Demonstration", "退出演示" if demo else "全关演示", Rect2(177, 719, 113, 49), demo_requested.emit)
+	_action(_left, "Demonstration", "退出演示" if demo else "全关演示", Rect2(177, 719, 113, 49), demo_requested.emit)
 	if not demo:
-		_action("Practice", "独立练习", Rect2(301, 719, 113, 49), practice_requested.emit)
+		_action(_left, "Practice", "独立练习", Rect2(301, 719, 113, 49), practice_requested.emit)
 	if not night:
-		_pill(hud, Rect2(524, 716, 232, 54), DEEP, 27)
-		previous = _action("PreviousIslands", "", Rect2(530, 722, 42, 42), shift.bind(-1))
+		var pad := 8 if _touch else 0
+		_pill(hud, Rect2(524 - 2 * pad, 716 - pad, 232 + 4 * pad, 54 + 2 * pad), DEEP, 27 + pad)
+		previous = _action(hud, "PreviousIslands", "", Rect2(530 - 2 * pad, 722, 42 + 2 * pad, 42), shift.bind(-1))
 		previous.tooltip_text = "上一站"
 		ui.ornament(previous, "left", GOLD)
-		following = _action("NextIslands", "", Rect2(708, 722, 42, 42), shift.bind(1))
+		following = _action(hud, "NextIslands", "", Rect2(708, 722, 42 + 2 * pad, 42), shift.bind(1))
 		following.tooltip_text = "下一站"
 		ui.ornament(following, "right", GOLD)
-		route_range = ui.label(hud, Rect2(570, 720, 140, 46), 17, CREAM, true)
-	start = _action("Resume", "继续学习" if returning else "开始学习",
+		route_range = ui.label(hud, Rect2(570, 720, 140, 46), 19 if _touch else 17, CREAM, true)
+	start = _action(_right, "Resume", "继续学习" if returning else "开始学习",
 		Rect2(1012, 708, 236, 65), _start_route, Color("#ffdb85"), 23)
 	for state in ["font_color", "font_pressed_color", "font_hover_color", "font_focus_color"]:
 		start.add_theme_color_override(state, UI.INK)
@@ -261,7 +289,7 @@ func _make_marker(index: int) -> void:
 	no.text = "%02d" % (index + 1)
 	var title := ui.label(tag, Rect2(56, 4, w-62, 34), 21, CREAM, true)
 	title.text = Catalog.chapter_title(index)
-	var skill := ui.label(tag, Rect2(54, 35, w - 57, 26), 13, GOLD, true)
+	var skill := ui.label(tag, Rect2(54, 35, w - 57, 26), 14 if _touch else 13, GOLD, true)
 	skill.text = "%s  %d/%d" % [Catalog.chapter_subtitle(index), counts[index], count]
 	entry.accessibility_name = "%s，%s" % [title.text, skill.text]
 	entry.mouse_entered.connect(_hover.bind(index, true))

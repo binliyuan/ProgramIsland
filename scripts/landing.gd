@@ -16,6 +16,7 @@ const LANGUAGES := ["简体中文", "繁體中文", "English"]
 var profiles: Profiles
 var ui := UI.new()
 var content := Control.new()
+var logo := TextureRect.new()
 var form: Panel
 var nickname: LineEdit
 var pin: LineEdit
@@ -35,8 +36,11 @@ var language := 0
 var creating := false
 var error := ""
 var previous_aspect: Window.ContentScaleAspect
+var _form_top := 0.0
 
 func _ready() -> void:
+	set_process(OS.has_feature("android") and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD))
+	set_process_input(OS.has_feature("android"))
 	# 首页铺满宽屏。进入课程时恢复项目原有的棋盘视口。
 	previous_aspect = get_window().content_scale_aspect
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
@@ -48,7 +52,6 @@ func _ready() -> void:
 	sky.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	ui.ornament(self, "pollen")
 	ui.place(self, content, Rect2(0, 0, 1280, 800))
-	var logo := TextureRect.new()
 	logo.texture = LOGO
 	logo.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -61,6 +64,8 @@ func _ready() -> void:
 		content.add_child(music_button)
 	gallery.ui = ui
 	gallery.preview_changed.connect(func(opened: bool):
+		if opened and OS.has_feature("android"):
+			_close_keyboard()
 		form.visible = not opened
 		locale_menu.visible = not opened
 		if music_button:
@@ -94,6 +99,61 @@ func layout() -> void:
 		companion.launcher.position = locale_menu.position - Vector2(178, 0)
 	gallery.dim.position = area.position
 	gallery.dim.size = area.size
+	if OS.has_feature("android"):
+		_layout_android(area)
+
+func _layout_android(area: Rect2) -> void:
+	# 为键盘保留同一条输入轴，表单和轮播统一靠左，不挤占画面中央的小芽。
+	var gutter := clampf(area.size.x * 0.045, 32.0, 100.0)
+	var column_scale := minf((area.size.x * 0.41 - gutter) / form.size.x,
+		minf((area.size.y - 164.0) / (form.size.y + gallery.card.size.y), 1.3))
+	var left := area.position.x + gutter
+	var stack_height := (form.size.y + gallery.card.size.y) * column_scale + 18.0
+	_form_top = area.position.y + (area.size.y - stack_height + 102.0) * 0.5
+	logo.size = Vector2(form.size.x * column_scale, minf(142, _form_top - area.position.y - 20))
+	logo.position = Vector2(left, _form_top - logo.size.y - 8)
+	form.scale = Vector2.ONE * column_scale
+	form.position = Vector2(left, _form_top)
+	gallery.card.scale = form.scale
+	gallery.card.position = Vector2(left, _form_top + form.size.y * column_scale + 18)
+	var toolbar_scale := 1.24
+	locale_menu.scale = Vector2.ONE * toolbar_scale
+	locale_menu.position = area.position + Vector2(area.size.x - 32.0 - locale_menu.size.x * toolbar_scale, 28)
+	if music_button:
+		music_button.scale = locale_menu.scale
+		music_button.position = locale_menu.position - Vector2((music_button.size.x + 10) * toolbar_scale, 0)
+	if companion:
+		companion.launcher.scale = locale_menu.scale
+		companion.launcher.position = locale_menu.position - Vector2(178 * toolbar_scale, 0)
+		companion.scale = Vector2.ONE * minf(1.25, (area.size.x - gutter * 2 - logo.size.x - 28) / SpiritGuide.SIZE.x)
+		companion.position = area.end - Vector2(gutter, 32) - SpiritGuide.SIZE * companion.scale
+
+func _process(_delta: float) -> void:
+	# Android 在键盘动画期间报告物理像素。直接换算到表单父节点，包含屏幕缩放和安全区。
+	var edit := get_viewport().gui_get_focus_owner()
+	if edit != nickname and edit != pin:
+		# 按钮按下到松开之间保持热区，避免收键盘时漏掉本次点击。
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			form.position.y = _form_top
+		return
+	var height := DisplayServer.virtual_keyboard_get_height()
+	if height <= 0:
+		form.position.y = _form_top
+		return
+	var edge := Vector2(0, DisplayServer.window_get_size().y - height)
+	var to_screen := get_viewport().get_screen_transform() * content.get_global_transform_with_canvas()
+	var bottom := (to_screen.affine_inverse() * edge).y
+	var field_end := (edit.position.y + edit.size.y + 15) * form.scale.y
+	form.position.y = minf(_form_top, bottom - field_end)
+
+func _close_keyboard() -> void:
+	if nickname.has_focus() or pin.has_focus():
+		get_viewport().gui_release_focus()
+		DisplayServer.virtual_keyboard_hide()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and not form.get_global_rect().has_point(event.position):
+		_close_keyboard()
 
 func build_form() -> void:
 	form = ui.card(content, Rect2(80, 190, 432, 354))
@@ -102,7 +162,10 @@ func build_form() -> void:
 	nickname = field("Nickname", 81, "person")
 	nickname.max_length = 12
 	nickname.text = profiles.last_nickname()
-	nickname.text_submitted.connect(func(_value: String): pin.grab_focus())
+	nickname.text_submitted.connect(func(_value: String):
+		pin.grab_focus()
+		if OS.has_feature("android"):
+			pin.edit.call_deferred())
 	pin = field("Pin", 145, "lock")
 	pin.max_length = 4
 	pin.secret = true
@@ -115,6 +178,15 @@ func build_form() -> void:
 	submit = ui.primary(form, "SignIn", Rect2(38, 237, 356, 56), authenticate)
 	switch_mode = ui.button(form, "ChangeMode", Rect2(40, 298, 168, 36), toggle_mode)
 	adventure = ui.button(form, "Guest", Rect2(224, 298, 168, 36), enter_guest, 17, UI.MUTED)
+	if OS.has_feature("android"):
+		for edit in [nickname, pin]:
+			edit.add_theme_font_size_override("font_size", 22)
+		for action in [switch_mode, adventure]:
+			action.size.y = 44
+			action.add_theme_font_size_override("font_size", 20)
+		reveal.position = Vector2(335, 145)
+		reveal.size = Vector2(58, 50)
+		hint.add_theme_font_size_override("font_size", 18)
 
 func field(id: String, y: int, icon: String) -> LineEdit:
 	var edit := LineEdit.new()
@@ -206,6 +278,9 @@ func build_language_menu() -> void:
 			Color("#113e59c4") if state == "normal" else UI.NAVY, 23, Color("#fff3cac9")))
 	locale_menu.add_theme_color_override("font_color", Color.WHITE)
 	ui.place(content, locale_menu, Rect2(1093, 32, 150, 45))
+	if OS.has_feature("android"):
+		locale_menu.get_popup().add_theme_font_size_override("font_size", 22)
+		locale_menu.get_popup().add_theme_constant_override("v_separation", 20)
 	ui.place(locale_menu, UI.Ornament.new("globe", UI.PAPER), Rect2(9, 2, 30, 40))
 	ui.place(locale_menu, UI.Ornament.new("down", UI.PAPER), Rect2(113, 2, 30, 40))
 	for caption in LANGUAGES:

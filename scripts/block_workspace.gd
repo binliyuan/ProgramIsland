@@ -17,11 +17,21 @@ var selected := -1
 var zoom := 1.0
 var scroll_y := 0.0
 var locked := false
+var android := OS.has_feature("android")
+var _scroll_touch := -1
+var _touch_y := 0.0
+var _scrolling := false
 
 func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	clip_contents = true
 	resized.connect(_clamp_scroll)
+	visibility_changed.connect(_end_scroll)
+	get_window().focus_exited.connect(_end_scroll)
+
+func _end_scroll() -> void:
+	_scroll_touch = -1
+	_scrolling = false
 
 func _scroll_limit() -> float:
 	return maxf(0, START.y + (captions.size() + 1) * BLOCK_HEIGHT * zoom + 24 - size.y)
@@ -118,14 +128,19 @@ func is_movement(caption: String) -> bool:
 
 func show_movement_picker(index: int) -> void:
 	var choices := PopupMenu.new()
+	if android:
+		choices.add_theme_font_size_override("font_size", 23)
+		choices.add_theme_constant_override("v_separation", 20)
+		choices.add_theme_constant_override("item_start_padding", 24)
+		choices.add_theme_constant_override("item_end_padding", 24)
 	for command in ["前进", "左转", "右转"]:
 		choices.add_item(command)
 	choices.id_pressed.connect(func(choice: int): movement_selected.emit(index, choices.get_item_text(choice)))
 	choices.popup_hide.connect(choices.queue_free)
 	add_child(choices)
 	var bounds := block_rect(index)
-	choices.position = Vector2i(get_screen_position() + bounds.position + Vector2(bounds.size.x * 0.29, bounds.size.y))
-	choices.popup()
+	var anchor := bounds.position + Vector2(bounds.size.x * 61 / BLOCK_WIDTH, bounds.size.y)
+	choices.popup(Rect2i(Vector2i(get_screen_transform() * anchor), Vector2i.ZERO))
 
 func block_rect(index: int) -> Rect2:
 	var indent := minf(START.x + levels[index] * 17 * zoom, maxf(10, size.x - BLOCK_WIDTH - 8))
@@ -143,6 +158,7 @@ func add_item(caption: String, indent: int) -> void:
 	queue_redraw()
 
 func clear() -> void:
+	_end_scroll()
 	captions.clear()
 	levels.clear()
 	selected = -1
@@ -183,6 +199,26 @@ func _get_tooltip(at_position: Vector2) -> String:
 	return captions[index] if index >= 0 else ""
 
 func _gui_input(event: InputEvent) -> void:
+	# 只有从空白处起手才滚动。落在积木上的手势仍由 Godot 的拖放系统处理。
+	if event is InputEventScreenTouch:
+		if not event.pressed or event.canceled:
+			if event.index == _scroll_touch:
+				if not _scrolling and not event.canceled and not locked:
+					select(-1)
+				_end_scroll()
+				accept_event()
+		elif _scroll_touch < 0 and _scroll_limit() > 0 and item_at(event.position) < 0:
+			_scroll_touch = event.index
+			_touch_y = event.position.y
+			accept_event()
+	elif event is InputEventScreenDrag and event.index == _scroll_touch:
+		var delta_y: float = _touch_y - event.position.y
+		if _scrolling or absf(delta_y) >= 6.0:
+			_scrolling = true
+			_touch_y = event.position.y
+			scroll_y += delta_y
+			_clamp_scroll()
+		accept_event()
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN or event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			var direction := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
@@ -192,13 +228,19 @@ func _gui_input(event: InputEvent) -> void:
 		elif not locked and event.button_index == MOUSE_BUTTON_LEFT:
 			grab_focus()
 			var index := item_at(event.position)
+			# 触摸会合成鼠标按下，等手指抬起再决定是否清除选中项。
+			if event.device == InputEvent.DEVICE_ID_EMULATION and index < 0 and _scroll_limit() > 0:
+				accept_event()
+				return
 			select(index)
 			if index >= 0 and is_movement(captions[index]):
 				var bounds := block_rect(index)
 				var local_x: float = (event.position.x - bounds.position.x) * BLOCK_WIDTH / bounds.size.x
-				if local_x >= 61 and local_x < 123:
+				var direction := Vector2(55, 128) if android else Vector2(61, 123)
+				var amount := Vector2(128, 178) if android else Vector2(133, 167)
+				if local_x >= direction.x and local_x < direction.y:
 					show_movement_picker(index)
-				elif captions[index].contains("前进") and (event.double_click or (local_x >= 133 and local_x < 167)):
+				elif captions[index].contains("前进") and (event.double_click or (local_x >= amount.x and local_x < amount.y)):
 					item_activated.emit(index)
 			accept_event()
 	if locked or captions.is_empty() or not event is InputEventKey or not event.pressed:
@@ -214,7 +256,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _get_drag_data(at_position: Vector2) -> Variant:
 	var index := item_at(at_position)
-	if locked or index < 0:
+	if locked or index < 0 or _scroll_touch >= 0:
 		return null
 	var preview := Label.new()
 	preview.text = captions[index]

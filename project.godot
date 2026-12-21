@@ -32,4 +32,5 @@ theme/custom_font.web="res://assets/fonts/NotoSansSCWeb.tres"
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.android="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true

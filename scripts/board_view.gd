@@ -24,7 +24,7 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = CURSOR_DRAG
 	scene.own_world_3d = true
-	scene.msaa_3d = Viewport.MSAA_4X
+	scene.msaa_3d = Viewport.MSAA_2X if OS.has_feature("android") else Viewport.MSAA_4X
 	scene.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(scene)
 	get_window().focus_exited.connect(_clear)
@@ -49,9 +49,9 @@ func build_controls(parent: Control) -> void:
 	bar.add_theme_constant_override("separation", 7)
 	_tools.add_child(bar)
 	bar.set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT)
-	bar.offset_left = -191
+	bar.offset_left = -255 if OS.has_feature("android") else -191
 	bar.offset_right = -10
-	bar.offset_top = -49
+	bar.offset_top = -65 if OS.has_feature("android") else -49
 	bar.offset_bottom = -9
 	_tool(bar, "ZoomOut", "缩小", func(): board.zoom(1.18))
 	_tool(bar, "ZoomIn", "放大", func(): board.zoom(1.0 / 1.18))
@@ -83,7 +83,8 @@ func build_controls(parent: Control) -> void:
 func _tool(parent: Control, key: String, title: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.name = key
-	b.custom_minimum_size = Vector2(40, 40)
+	var radius := 28 if OS.has_feature("android") else 20
+	b.custom_minimum_size = Vector2.ONE * (radius * 2)
 	b.tooltip_text = title
 	b.accessibility_name = title
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
@@ -91,9 +92,9 @@ func _tool(parent: Control, key: String, title: String, action: Callable) -> But
 	b.pressed.connect(action)
 	parent.add_child(b)
 	var ui := UI.new()
-	b.add_theme_stylebox_override("normal", ui.style(DEEP, 20, EDGE))
-	b.add_theme_stylebox_override("hover", ui.style(Color("#126f77"), 20, GOLD))
-	b.add_theme_stylebox_override("pressed", ui.style(Color("#0c455c"), 20, GOLD, 2))
+	b.add_theme_stylebox_override("normal", ui.style(DEEP, radius, EDGE))
+	b.add_theme_stylebox_override("hover", ui.style(Color("#126f77"), radius, GOLD))
+	b.add_theme_stylebox_override("pressed", ui.style(Color("#0c455c"), radius, GOLD, 2))
 	var icon := Symbol.new(key)
 	b.add_child(icon)
 	icon.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -102,6 +103,12 @@ func _tool(parent: Control, key: String, title: String, action: Callable) -> But
 func _restore() -> void:
 	board.reset_camera()
 	_dial.angle = board.yaw
+
+func collapse() -> bool:
+	if not _expanded:
+		return false
+	_toggle_size()
+	return true
 
 func _toggle_size() -> void:
 	_expanded = not _expanded
