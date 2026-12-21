@@ -32,6 +32,17 @@ static func build(number: int) -> Dictionary:
 		for corner in [Vector2i(2, 0), Vector2i(2, 2), Vector2i(-1, 2)]:
 			checkpoints.append(corner - level.offset)
 		level.checkpoints = checkpoints
+	elif number == 34:
+		# ops 描述栈道形状，参考程序需要在每次行动前探路。
+		var source := """while not at_goal():
+    if can_move():
+        move()
+    else:
+        right()"""
+		level.source = source
+		level.answer = source
+		level.starter = source.replace("can_move()", "___").replace("right()", "___")
+		level.code_target = source.split("\n").size()
 	return level
 
 # ── 40 关定义 ──────────────────────────────────────────────────
@@ -207,8 +218,8 @@ static func _specs() -> Array[Dictionary]:
 	 "ops": ["R", "F:2", "L", "F:2", "FD", "R", "F:2", "L", "F:2", "COLONY:0,-2"]},
 
 	{"name": "冻泉冰柱", "skill": "条件判断",
-	 "task": "用条件分支让机械企鹅自己判断前方能否通行。",
-	 "hint": "循环里判断：前方可通行就前进，否则右转。",
+	 "task": "补全循环里的判断和转向指令，让机械企鹅自己探路，走到信标就停下。",
+	 "hint": "每轮用 can_move() 检查前方。有路就前进一格，否则用 right() 右转。",
 	 "ops": ["F:5", "R", "F:2", "COLONY:3,1"]},
 
 	{"name": "高山雪原", "skill": "五米加拍照",

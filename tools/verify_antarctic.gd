@@ -5,6 +5,7 @@ extends SceneTree
 
 const CHAPTER := preload("res://scripts/antarctic_chapter.gd")
 const Program := preload("res://scripts/program.gd")
+const Rules := preload("res://scripts/campaign_rules.gd")
 
 var failures := 0
 
@@ -53,7 +54,7 @@ func verify(number: int) -> void:
 
 	var program := Program.new()
 	program.run(String(level.source), world.tiles, world.gems, level.animals,
-		Vector2i(-9999, -9999), {"start": world.start, "vehicle_tiles": world.vehicles})
+		Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 0))
 
 	var problems: Array[String] = []
 	if not program.error.is_empty():
@@ -77,6 +78,18 @@ func verify(number: int) -> void:
 		problems.append("步数目标为 0")
 	if steps > int(level.step_target):
 		problems.append("步数 %d 超出上限 %d" % [steps, int(level.step_target)])
+	if number == 34:
+		var filled := String(level.get("starter", "")).replace("if ___:", "if can_move():").replace("___", "right()")
+		if filled != level.source or level.answer != filled:
+			problems.append("补全探路判断和右转后应与参考程序一致")
+		if program.move_count != 7 or program.turn_count != 1 or Rules.stars(level, program.rows.size(), steps) != 3:
+			problems.append("按提示探路应前进七步、转向一次并取得三星")
+		# 把转角提前，排除记住固定步数、未实际探路的答案。
+		var short_path := {Vector2i.ZERO: true, Vector2i.RIGHT: true, Vector2i.ONE: true}
+		var probe := Program.new()
+		probe.run(filled, short_path, {}, {}, Program.INVALID_CELL, {"goal": Vector2i.ONE})
+		if not probe.error.is_empty() or probe.position != Vector2i.ONE or probe.metric_moves() != 3:
+			problems.append("提前遇到转角时应自动右转并在信标处停止")
 
 	# 独立求解器校验：从起点做 BFS，确认终点可达（保证关卡不是死局）
 	if not reachable_world(world, level):
