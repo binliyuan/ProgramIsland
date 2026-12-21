@@ -6,7 +6,7 @@ extends SceneTree
 const CHAPTER := preload("res://scripts/antarctic_crisis.gd")
 const Program := preload("res://scripts/program.gd")
 const Rules := preload("res://scripts/campaign_rules.gd")
-const EXIT_DISTANCES := {3: 1, 4: 3}
+const EXIT_DISTANCES := {3: 1, 4: 3, 5: 2}
 
 var failures := 0
 
