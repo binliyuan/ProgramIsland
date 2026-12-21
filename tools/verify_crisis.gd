@@ -5,6 +5,7 @@ extends SceneTree
 
 const CHAPTER := preload("res://scripts/antarctic_crisis.gd")
 const Program := preload("res://scripts/program.gd")
+const Rules := preload("res://scripts/campaign_rules.gd")
 
 var failures := 0
 
@@ -73,6 +74,20 @@ func verify(number: int) -> void:
 
 	var code_lines: int = level.code_target
 	var steps := program.metric_moves()
+	if number == 45:
+		var shortcut := Program.new()
+		shortcut.run("coder.backward(1)", world.tiles, world.gems, level.animals,
+			Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 100))
+		if not shortcut.error.is_empty() or shortcut.position != level.goal:
+			problems.append("测试捷径应恰好后退一格到达信标")
+		elif Rules.failure(level, shortcut).is_empty():
+			var energy := Rules.energy(level, shortcut.rows.size(), shortcut.metric_moves(), 100)
+			problems.append("后退一步绕过折返点仍可通关，获得 %s 能量" % Rules.units(energy))
+		if not Rules.failure(level, program).is_empty():
+			problems.append("参考程序未完成蛇形折返")
+		for corner in [Vector2i(3, 0), Vector2i(0, 4), Vector2i(-4, 1)]:
+			if not level.get("checkpoints", []).has(world.start + corner):
+				problems.append("雪道折返点 %s 缺少路标" % corner)
 	if number == 60:
 		var sample_lines := {}
 		for i in program.steps.size():
