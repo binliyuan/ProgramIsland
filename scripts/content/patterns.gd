@@ -237,6 +237,11 @@ static func _lists(r: Lesson) -> void:
 			for i in 4:
 				r.path.append_array([[b + 2, a, n + 2, a + b][i], u if i % 2 == 0 else t])
 			r.path.append(n)
+			if r.number == 20:
+				r.explain("错位连线", "按下标遍历五段路。前四段结束时交替{back}转和{side}转，走完最后一段就停。",
+					"下标从 0 开始。奇数下标走完后{side}转，偶数下标走完后只在还有下一段时{back}转。",
+					"lengths = [{b} + 2, {a}, {n} + 2, {a} + {b}, {n}]\nfor i in range(«len(lengths)»):\n    coder.forward(«lengths[i]»)\n    if i % 2 == 1:\n        {turn}\n    elif i < len(lengths) - 1:\n        {other}")
+				return
 			r.explain("错位连线", "从第零项开始读取，偶数下标和奇数下标走不同方向。", "range(len(lengths)) 遍历的是下标，用方括号取对应数值。",
 				"lengths = [{b} + 2, {a}, {n} + 2, {a} + {b}]\nfor i in range(«len(lengths)»):\n    coder.forward(«lengths[i]»)\n    if i % 2 == 0:\n        {other}\n    else:\n        {turn}\ncoder.forward({n})")
 		6:

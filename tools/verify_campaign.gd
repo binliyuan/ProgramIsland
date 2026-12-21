@@ -136,6 +136,10 @@ func verify(ch: int, n: int, reward: bool) -> void:
 	if id == 222:
 		check(level.source.count("coder.forward(step)") == 3 and level.source.count("step = ") == 3,
 			key + "三段路均需读取更新后的变量")
+	if ch == 7 and n == 20:
+		check(level.code_target == 7 and program.rows.size() == 7, key + "列表遍历应在七行内完成")
+		check(program.turn_count == 4 and program.steps[-1] == "move()" and program.metric_moves() == 24,
+			key + "五段路线只在前四段末尾转向")
 	if ch == 10 and n == 28:
 		check(level.starter.contains("elif can_move():") and level.starter.ends_with("    ___"), key + "应补全单步前进")
 	if ch == 10 and n == 32:
