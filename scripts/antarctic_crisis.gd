@@ -31,7 +31,7 @@ static func build(number: int) -> Dictionary:
 		return {}
 	var level := LevelBuilder.compose(_specs()[number - 1])
 	# 环线的出口可能紧邻起点。在沿途设置巡查标记，防止走一步就结束。
-	if number in [2, 4, 11, 13, 14, 17, 18, 19, 45]:
+	if number in [2, 4, 11, 13, 14, 17, 18, 19, 44, 45]:
 		var checkpoints: Array[Vector2i] = []
 		for y in level.map.size():
 			for x in level.map[y].length():
@@ -240,8 +240,8 @@ static func _specs() -> Array[Dictionary]:
 	 "ops": ["F:4", "R", "F:2", "R", "F:4"]},
 
 	{"name": "反复折返", "skill": "重复 U 型",
-	 "task": "冰原上是一条接一条的 U 型通道，用循环处理。",
-	 "hint": "每个 U 型是「前进、右转、前进、右转、前进」，可循环。",
+	 "task": "用循环巡查冰原两端的 U 形弯道，最后停在信标处。",
+	 "hint": "每次走 2 格，右转走 1 格，再右转走 2 格。重复三次后，在循环外再前进 1 格。",
 	 "ops": [loop(3, ["F:2", "R", "F:1", "R", "F:2"]), "F:1"]},
 
 	{"name": "蛇形雪道", "skill": "蛇形折返",

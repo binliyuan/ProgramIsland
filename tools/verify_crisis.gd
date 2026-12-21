@@ -74,6 +74,20 @@ func verify(number: int) -> void:
 
 	var code_lines: int = level.code_target
 	var steps := program.metric_moves()
+	if number == 44:
+		var direct := Program.new()
+		direct.run("right()\nmove()\nright()\nmove()", world.tiles, world.gems, level.animals,
+			Program.INVALID_CELL, Rules.features(level, world.start, world.vehicles, 100))
+		if not direct.error.is_empty() or direct.position != level.goal:
+			problems.append("测试路线应能从中间横穿冰原到达信标")
+		elif Rules.failure(level, direct).is_empty():
+			var energy := Rules.energy(level, direct.rows.size(), direct.metric_moves(), 100)
+			problems.append("横穿冰原绕过两端仍可通关，获得 %s 能量" % Rules.units(energy))
+		for end in [Vector2i(2, 0), Vector2i(-2, 1)]:
+			if not level.get("checkpoints", []).has(world.start + end):
+				problems.append("冰原折返点 %s 缺少路标" % end)
+		if not Rules.failure(level, program).is_empty():
+			problems.append("参考程序未能经过全部折返点并抵达信标")
 	if number == 45:
 		var shortcut := Program.new()
 		shortcut.run("coder.backward(1)", world.tiles, world.gems, level.animals,
