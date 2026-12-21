@@ -127,7 +127,40 @@ godot --headless --path . --fixed-fps 60 -s tools/smoke_campaign.gd -- --mode cp
 - `smoke_navigation.gd` 测试点选、跳转、失败重试、成绩隔离和存档迁移。AI 界面鼠标测试在 `smoke_ai_lab.gd` 中。
 - `smoke_music.gd` 检查两首曲子的循环设置、连续播放、切页淡化、顶栏开关与重启后的静音状态。
 - `smoke_guide.gd` 检查旁白文件和界面联动，依次验证跳过、静音、重听、首关三种课程、失败重试、实验室和演示模式。
-- Web 和 Android 使用现有导出预设。导出 Web 后需通过 HTTP 服务打开。仓库中历史 APK 需要重新导出才能包含本版本。
+
+## Android 和 Web 加固发布
+
+本机已配置密钥和专用模板时，在工程根目录运行以下命令。需要 Python 3.9+ 和 Godot 4.7.2。脚本依次尝试 `GODOT` 环境变量、PATH 中的 `godot` 和 macOS 的 Godot.app。
+
+```bash
+# 同时生成 Web 和使用本机调试证书签名的 Android 测试包
+python3 tools/release/build.py all --test-sign
+
+# 单独发布 Web，或使用正式签名生成 Android APK
+python3 tools/release/build.py web
+python3 tools/release/build.py android --full
+```
+
+结果写入 `dist/<平台>-<时间>/`，也可用 `--out` 指定新的目录。用 HTTP 服务打开其中的 `web/`。Android 仅构建 arm64-v8a，正式签名需在本机或 CI 设置 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER` 和 `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`。未指定 `--test-sign` 时不会改用调试证书。测试包使用本机 `~/.android/debug.keystore`，仅供测试。
+
+编辑器运行及 Debug 导出仍使用原脚本和官方模板，不含发布保护。根目录预设中的 `encrypt_pck=false` 用于调试，Release 模板路径保留给加固流程，直接点击普通 Release 导出会因缺少模板而停止。**正式发布使用上面的构建命令**。旧安装包和历史导出不会自动更新。
+
+1. 构建脚本复制游戏到独立临时目录，随机重命名内部标识符，保留公开接口、引擎回调、场景引用、字符串和教学代码。开发源码保持可读。每次验证 920 个关卡编号和三种语言的代表关卡，加 `--full` 可在混淆后的副本回放全部 2760 个场景。
+2. 临时预设强制使用压缩二进制脚本、`encrypt_pck=true`、`encrypt_directory=true` 和全文件过滤器 `*`。密钥通过进程环境传给 Godot。导出后核对引擎文件，并用 Godot 逐项读取加密目录和资源。缺少密钥、模板不匹配、脚本未压缩、资源漏加密或夹带测试脚本都会阻止交付。
+3. 保护范围是 Web PCK 和 Android 稀疏 PCK。网页启动文件、图标和浏览器单独播放的教学视频仍是公开资源。运行时必须具备读取 PCK 的能力。混淆和加密可提高直接提取成本，无法使已经公开的源码保密，也不代替服务端授权。
+
+### 新机器首次构建模板
+
+私有目录默认位于 `~/.config/program-island/`，可通过 `SPROUT_PRIVATE_DIR` 指向项目外的私有目录，目录权限为 700。安全备份其中的 `release.gdkey` 和匹配的模板。已有备份时恢复目录即可，密钥文件权限为 600。仅在首次创建密钥时执行 `init`，不会覆盖旧文件。
+
+```bash
+python3 tools/release/templates.py init
+python3 tools/release/templates.py all --source ~/Downloads/godot-4.7.2-stable.tar.xz
+```
+
+使用 [Godot 官方 4.7.2 源码压缩包](https://github.com/godotengine/godot/releases/download/4.7.2-stable/godot-4.7.2-stable.tar.xz)，脚本核对 SHA-512 后在私有临时目录编译。需安装 SCons，Web 需启用 Emscripten 环境，Android 需设置 `ANDROID_HOME`，安装 NDK 29.0.14206865 和同版官方 Android 导出模板。可将 `all` 换为 `web` 或 `android` 单独编译。非 macOS 环境用 `--android-base` 指定官方 `android_release.apk`。本项目使用 GLES3、单线程 Web 及 ARM64 Android，升级 Godot 或增加引擎模块后需要重新核对模板及验证器。
+
+运行构建回归测试用 `SPROUT_TEST_APK=1 python3 -B -m unittest discover -s tools/release -v`。测试在临时目录生成独立密钥。
 
 ## 开发入口
 

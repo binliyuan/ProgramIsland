@@ -14,3 +14,12 @@
 *.apk
 *.apk.idsig
 *.aab
+
+# Release keys, credentials, custom engine templates and local builds
+*.gdkey
+*.keystore
+*.jks
+export_credentials.cfg
+/.release/
+/dist/
+/tools/release/__pycache__/
