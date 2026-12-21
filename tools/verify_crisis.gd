@@ -12,6 +12,8 @@ const ROUTE_HINTS := {
 	48: {"detail": "先拍照再右转", "wrong": "coder.forward(2)\nright()\nsnap()", "error": "没有可拍照的企鹅"},
 	58: {"detail": "到信标再收集", "wrong": "coder.forward(2)\njump()\ncollect()\nright()\nmove()\ncollect()",
 		"error": "脚下没有晶体"},
+	59: {"detail": "先循环 2 次", "wrong": "coder.forward(2)\nright()\ncoder.forward(3)\nright()\ncoder.forward(4)",
+		"error": "没有道路"},
 }
 
 var failures := 0
