@@ -132,6 +132,9 @@ func visit_chapter(chapter: int) -> void:
 				var item := button(key)
 				if not check(item != null and not item.disabled, "演示入口不可用 " + key):
 					return
+				var reward := Catalog.is_reward(number, chapter)
+				check(item.has_node("Reward") == reward and ("奖励关" in item.accessibility_name) == reward,
+					"奖励关标签与目录不一致 " + key)
 				var island := world.find_child("TrailIsland%02d" % number, true, false) as MeshInstance3D
 				if not check(island != null and island.is_visible_in_tree() and island.mesh != null
 						and island.mesh.get_aabb().has_volume(), "缺少立体浮岛 " + key):

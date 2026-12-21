@@ -573,8 +573,11 @@ func show_ice_levels(section: int, first: int) -> void:
 		var number: int = first + ordinal
 		var id := IceChapter.level_id(number, chapter)
 		var won := completed_by_mode[course].has(id)
+		var caption := IceChapter.location_name_id(id)
+		if IceChapter.is_reward(number, chapter):
+			caption = "奖励关 · " + caption
 		var choice := map_button(grid, "%02d  %s%s" % [IceChapter.display_number(number, chapter),
-			IceChapter.location_name_id(id), " ✓" if won else ""], func():
+			caption, " ✓" if won else ""], func():
 			dialog.queue_free()
 			open_level(id)
 		, Color("#245c63") if won else Color("#344e7a"))
@@ -843,6 +846,8 @@ func open_level(index: int) -> void:
 	var subtitle := IceChapter.chapter_title(chapter) if chapter >= 0 else "独立练习"
 	if extra:
 		subtitle += " · 加练"
+	elif level.get("reward", false):
+		subtitle += " · 奖励关"
 	var display_number := IceChapter.display_number(chapter_number, chapter) if chapter_number > 0 else index
 	label(briefing, "%s  /  %02d  %s   ·   %s" % [subtitle, display_number, level.name, level.skill], 23, Color.WHITE)
 	var task_text := String(level.task)
@@ -1582,12 +1587,19 @@ func mark_line(line: int) -> void:
 			editor.set_caret_line(debug_line)
 			editor.center_viewport_to_caret()
 
+func _effort_text(label_text: String, actual: int, target: int) -> String:
+	if active_level.get("reward", false):
+		return "%s %d" % [label_text, actual]
+	return "%s %d/%d" % [label_text, actual, target]
+
 func update_metrics(collected: int, code_lines: int, moves: int, total_gems: int) -> void:
 	task_progress = Vector3i(collected, moves, total_gems)
 	if inspector.visible:
 		inspector.queue_redraw()
-	run_metrics.text = "任务 %d/%d   代码 %d/%d   步数 %d/%d" % [
-		collected, total_gems, code_lines, active_level.code_target, moves, active_level.step_target]
+	run_metrics.text = "任务 %d/%d   %s   %s" % [collected, total_gems,
+		_effort_text("代码", code_lines, active_level.code_target), _effort_text("步数", moves, active_level.step_target)]
+	if active_level.get("reward", false):
+		run_metrics.text += "   通关即满星"
 
 func set_execution_locked(locked: bool) -> void:
 	run_button.disabled = locked
@@ -1783,8 +1795,8 @@ func show_result(success: bool, detail: String, collected: int, total: int, code
 	var earned := Rules.energy(level, code_lines, moves, accuracy)
 	var metrics: Array[String] = [
 		"准确率 %d%%" % accuracy if level.has("model_name") else "任务 %d/%d" % [collected, total],
-		"代码 %d/%d" % [code_lines, level.code_target],
-		"步数 %d/%d" % [moves, level.step_target]
+		_effort_text("代码", code_lines, level.code_target),
+		_effort_text("步数", moves, level.step_target)
 	]
 	var score := "能量 %s / %d" % [Rules.units(earned), 7 if level.has("model_name") else 3]
 	if demonstration:

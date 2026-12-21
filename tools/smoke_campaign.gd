@@ -127,6 +127,7 @@ func play() -> void:
 			await game.run_program()
 			check(game.has_node("SuccessOverlay") and game.completed_by_mode[mode].has(id), "结算 %d " % id + game.status.text)
 			check(game.board.robot_position == level.goal and game.board.gems.is_empty(), "回放 %d" % id)
+			check(("通关即满星" in game.run_metrics.text) == Catalog.is_reward(number, ch), "奖励关计分提示 %d" % id)
 			var tasks: String = game.run_metrics.text.split(" ")[1]
 			check(tasks.get_slice("/", 0) == tasks.get_slice("/", 1) and tasks != "0/0", "任务计数 %d %s" % [id, tasks])
 			check(game.energy_by_mode[mode].get(id, -1) == (700 if level.has("model_name") else 300), "能量 %d" % id)

@@ -37,6 +37,9 @@ static func failure(level: Dictionary, program) -> String:
 	return ""
 
 static func stars(level: Dictionary, lines: int, moves: int) -> int:
+	# 仍须通过全部任务检查。奖励关的参考程序只用于教学。
+	if level.get("reward", false):
+		return 3
 	return 1 + int(lines <= level.code_target) + int(moves <= level.step_target)
 
 static func energy(level: Dictionary, lines: int, moves: int, accuracy: int) -> int:

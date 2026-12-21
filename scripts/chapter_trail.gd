@@ -250,6 +250,8 @@ func _id(number: int) -> int:
 func _caption(number: int) -> String:
 	if Catalog.is_extra(number, chapter):
 		return "加练 %02d" % Catalog.display_number(number, chapter)
+	if Catalog.is_reward(number, chapter):
+		return "第 %02d 关 · 奖励关" % number
 	return "第 %02d 关" % number
 
 func _available(number: int) -> bool:
@@ -324,6 +326,11 @@ func _marker(n: int) -> void:
 	markers[n] = b
 	var info := _lesson(n)
 	var name_text := String(info.name)
+	if info.reward:
+		var badge := _panel(b, Rect2(62, 188, 83, 27), GOLD, 13, PAPER)
+		badge.name = "Reward"
+		ui.place(badge, Icon.new("star", UI.INK), Rect2(8, 5, 17, 17))
+		ui.label(badge, Rect2(25, 0, 51, 27), 14, UI.INK, true).text = "奖励关"
 	var tag := _panel(b, Rect2(5, 218, 197, 48))
 	tag.name = "Tag"
 	var no := ui.label(tag, Rect2(7, 6, 36, 36), 16, UI.INK, true)
@@ -382,7 +389,10 @@ func _preview(n: int) -> void:
 		status = "可挑战"
 	if Catalog.is_extra(n, chapter):
 		status += "    不计入主线"
-	metrics.text = "代码目标 %d 行      步数目标 %d      %s" % [item.code_target, item.step_target, status]
+	if item.reward:
+		metrics.text = "完成任务即得 3 点能量，行数和步数不扣分      " + status
+	else:
+		metrics.text = "代码目标 %d 行      步数目标 %d      %s" % [item.code_target, item.step_target, status]
 	preview.show_level(item, chapter)
 	if demo:
 		action.text = "观看演示"

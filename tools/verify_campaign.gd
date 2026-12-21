@@ -18,6 +18,7 @@ var advanced_programs := {}
 var total_energy := 0
 var main_energy := 0
 var main_count := 0
+var rewards := 0
 
 func check(ok: bool, message: String) -> void:
 	if not ok:
@@ -32,16 +33,21 @@ func _initialize() -> void:
 		var count := Catalog.chapter_level_count(ch)
 		var sections := Catalog.chapter_counts(ch)
 		var expected: Array = MAIN_SECTIONS[ch]
+		var expected_count: int = expected.reduce(func(a, b): return a + b)
+		var reward_numbers := range(10, expected_count + 1, 10) if ch < 11 else []
+		if ch == 7:
+			reward_numbers[1] = 19
 		check(sections.slice(0, expected.size()) == expected, "主线分节 %d" % (ch + 1))
-		check(Catalog.main_level_count(ch) == expected.reduce(func(a, b): return a + b), "主线总数 %d" % (ch + 1))
+		check(Catalog.main_level_count(ch) == expected_count, "主线总数 %d" % (ch + 1))
 		check(sections.slice(expected.size()) == ([20] if ch == 2 else []), "加练分节 %d" % (ch + 1))
 		check(Catalog.chapter_sections(ch).size() == Catalog.chapter_counts(ch).size(), "分节 %d" % ch)
 		var before := failures
 		for n in range(1, count + 1):
-			verify(ch, n)
+			verify(ch, n, reward_numbers.has(n))
 		print("%02d %s  %d 关，失败 %d 项" % [ch + 1, Catalog.chapter_title(ch), count, failures - before])
 	check(advanced_routes.size() == 760 and advanced_programs.size() == 760, "进阶题数量")
 	check(ids.size() == 920, "ID 数量")
+	check(rewards == 84, "常规主线应有 84 个奖励关")
 	check(main_count == 900 and main_energy == 294000, "主线应为 900 关和 2940 能量")
 	check(total_energy == 300000, "参考程序应能取得 3000 能量")
 	print("主线 %d 关  能量 %s  加练 %d 关  能量 %s" % [
@@ -50,7 +56,7 @@ func _initialize() -> void:
 		ids.size(), fingerprints.size(), Rules.units(total_energy), failures])
 	quit(1 if failures else 0)
 
-func verify(ch: int, n: int) -> void:
+func verify(ch: int, n: int, reward: bool) -> void:
 	var id := Catalog.level_id(n, ch)
 	var key := "%d.%d  " % [ch + 1, n]
 	check(not ids.has(id) and Catalog.level_number(id) == n and Catalog.chapter_of_id(id) == ch, key + "编号")
@@ -65,6 +71,15 @@ func verify(ch: int, n: int) -> void:
 	for field in ["name", "skill", "task", "hint", "answer", "source"]:
 		check(not String(level.get(field, "")).strip_edges().is_empty(), key + field)
 	check((ch >= Catalog.FIRST_AI) == level.has("model_name"), key + "课程类型")
+	var marked := Catalog.is_reward(n, ch)
+	check(marked == reward, key + "奖励关位置")
+	check(level.get("reward") is bool and level.reward == reward, key + "奖励关标记")
+	rewards += int(marked)
+	var lines: int = level.code_target + 1
+	var moves: int = level.step_target + 1
+	check(Rules.stars(level, lines, moves) == (3 if reward else 1), key + "超目标星级")
+	var expected_energy := 500 if ch >= Catalog.FIRST_AI else (300 if reward else 100)
+	check(Rules.energy(level, lines, moves, 100) == expected_energy, key + "超目标能量")
 	var signature: String = str(level.map) + level.task + level.source
 	check(not fingerprints.has(signature), key + "重复题 " + str(fingerprints.get(signature, "")))
 	fingerprints[signature] = key
@@ -98,7 +113,8 @@ func verify(ch: int, n: int) -> void:
 	check(failure.is_empty(), key + failure)
 	check(not program.steps.is_empty(), key + "无动作")
 	var score := Rules.energy(level, program.rows.size(), program.metric_moves(), 100)
-	check(score == (700 if ch >= Catalog.FIRST_AI else 300), key + "目标行数或步数超限")
+	check(program.rows.size() <= level.code_target and program.metric_moves() <= level.step_target, key + "目标行数或步数超限")
+	check(score == (700 if ch >= Catalog.FIRST_AI else 300), key + "参考程序能量")
 	total_energy += score
 	if ch >= 2 and ch < Catalog.FIRST_AI:
 		var route := "\n".join(level.map).replace("*", "-")

@@ -89,6 +89,21 @@ func test() -> void:
 	game.editor.text = "left()\nright()\ncoder.forward(2)\nright()\ncoder.forward(2)"
 	await game.run_program()
 	check(game.energy_by_mode[1].get(7, 0) == 100, "不继承上一关的三星")
+	var reward := Catalog.level_id(10, 0)
+	game.open_level(reward)
+	check(game.run_metrics.text.count("/") == 1, "奖励关仅任务显示完成目标")
+	game.editor.text = "coder.backward(1)\nleft()\nmove()"
+	await game.run_program()
+	check(game.has_node("FailureOverlay") and not game.completed_by_mode[1].has(reward)
+		and not game.energy_by_mode[1].has(reward), "奖励关跳过路标不能得分")
+	game.open_level(reward)
+	game.editor.text = "left()\nright()\n" + game.active_level.source
+	await game.run_program()
+	check(game.has_node("SuccessOverlay") and game.task_progress.y > game.active_level.step_target
+		and game.editor.get_line_count() > game.active_level.code_target, "奖励关超出两项目标仍可完成任务")
+	game.load_progress()
+	check(game.energy_by_mode[1].get(reward) == 300 and game.energy_by_mode[1].get(7) == 100,
+		"读档后奖励关得满分，普通关按原规则计分")
 	game.open_level(Catalog.level_id(11, 1))
 	game.editor.text = "move()"
 	await game.run_program()
@@ -169,6 +184,7 @@ func test() -> void:
 	root.add_child(game)
 	await settle()
 	check(game.mode_wins(1) == 4 and "7/2940" in game.progress_text(), "旧存档迁移，独立练习不计入总数")
+	check(game.energy_by_mode[1].get(140) == 100, "旧档已过的奖励关不自动补分")
 	check(game.chapter_completed(2) == 0 and game.energy_by_mode[1].get(222) == 300, "加练保留旧成绩且不计入主线")
 	game.open_chapter(2)
 	await settle()

@@ -76,6 +76,14 @@ static func main_level_count(chapter: int) -> int:
 static func is_extra(number: int, chapter: int) -> bool:
 	return chapter == VARIABLES and number > main_level_count(chapter)
 
+## 用章内关号划分奖励关。第八章的第二次奖励在列表遍历的第九题。
+static func is_reward(number: int, chapter: int) -> bool:
+	if chapter < 0 or chapter >= FIRST_AI or number < 1 or number > main_level_count(chapter):
+		return false
+	if chapter == 7 and number in [19, 20]:
+		return number == 19
+	return number % 10 == 0
+
 static func is_main_id(id: int) -> bool:
 	var chapter := chapter_of_id(id)
 	if chapter == VARIABLES:
@@ -156,6 +164,7 @@ static func build_id(id: int) -> Dictionary:
 		return {}
 	result["chapter"] = chapter
 	result["number"] = number
+	result["reward"] = is_reward(number, chapter)
 	return result
 
 static func location_name_id(id: int) -> String:
